@@ -15,27 +15,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run static tests
+        run: python3 scripts/test.py
+
+  build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Stage runtime site
-        run: |
-          mkdir -p _site/cards/wuyin-forest
-          cp index.html abyss.html scene.js scene-abyss.js harness.js .nojekyll _site/
-          cp -R src lib vendor audio _site/
-          cp -R cards/wuyin-forest/output _site/cards/wuyin-forest/
-          du -sh _site
+      - name: Build runtime site
+        run: bash scripts/build-site.sh
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

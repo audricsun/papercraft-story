@@ -1,6 +1,10 @@
 # Local agent skills/tooling — not part of the game project
 .opencode/
 
+# Build output / Python cache
+_site/
+__pycache__/
+
 # OS/editor noise
 .DS_Store
 
