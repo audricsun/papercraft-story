@@ -12,7 +12,7 @@ This repository is both a playable papercraft game and a record of how two agent
 | Skill | What it provided here | Installed locally at |
 |---|---|---|
 | **`papercraft`** (author: xikhar, v0.7.0, MIT) | The whole handcrafted pop-up-book 3D language: printed cardstock silhouettes with cut edges and layered collage prints, hinge-rise choreography, soft coloured shadows, tilt-shift macro lens, paper LIFE/mist/leaves, WebAudio paper sounds, the fixed popup-3d harness/kit (`lib/`, `harness.js`), and the deterministic capture/measure QA scripts. | `.opencode/skills/papercraft/` (gitignored; runtime copies are vendored in `lib/` and `harness.js`) |
-| **`holo-card-3d`** ([deepslit/holo-card-3d](https://github.com/deepslit/holo-card-3d), v2.4.0, MIT) | Turned a clean 1200×1600 capture of the 雾隐森林 diorama into the interactive 3D holographic quicksand collector card (`cards/wuyin-forest/output/holographic_card.html` + `holographic_card.webp`), including matting, relief depth, holo foil, sequins, gold frame, nameplate and technical verification. | `.opencode/skills/holo-card-3d/` (gitignored; generated workspace and outputs are tracked in `cards/wuyin-forest/`) |
+| **`holo-card-3d`** ([deepslit/holo-card-3d](https://github.com/deepslit/holo-card-3d), v2.4.0, MIT) | Turned a clean 1200×1600 capture of the 雾隐森林 diorama into the interactive 3D holographic quicksand collector card (`cards/wuyin-forest/output/holographic_card.html` + `holographic_card.webp`), including matting, relief depth, holo foil, sequins, gold frame, nameplate and technical verification. | `.opencode/skills/holo-card-3d/` (gitignored; only `card_config.json` and final `cards/wuyin-forest/output/` deliverables are tracked, raw/intermediate workspace folders stay local) |
 
 Both `.opencode/skills/*` folders are local development tooling and are ignored by git; the game assets they helped
 produce, the source capture/card workspace (`cards/wuyin-forest/`), docs and review frames are part of the repository.
@@ -205,7 +205,7 @@ audio/samples/      open-source instrument MP3s (piano, harp, flute, xylophone, 
 lib/                papercraft kit (paperkit-2d.js, paperkit-3d.js, paper-life.js, paper-motion.js, …)
 harness.js          papercraft fixed popup-3d harness (kept as is)
 vendor/             vendored three.js r187 (MIT)
-cards/wuyin-forest/ holo-card-3d workspace: card_config.json, raw layers, processed QA, output bundle (HTML/WebP)
+cards/wuyin-forest/ holo-card-3d workspace: card_config.json + output bundle (HTML/WebP) tracked; raw layers/matted/QA folders local-only (gitignored)
 docs/               design notes: abyss-dungeon-map-design.md + abyss-dungeon-map.svg (Book I map concept)
 .opencode/skills/   (gitignored) local papercraft + holo-card-3d skills — not project files
 ```
@@ -236,7 +236,7 @@ limits.
 
 ## Review frames
 
-Screenshots are in `frames/` (captured at 1600×900 with the harness's deterministic clock):
+Screenshots are kept locally in `frames/` (gitignored, not tracked; captured at 1600×900 with the harness's deterministic clock):
 
 - `menu.png` — 纸境书阁 five-volume poker-fan main menu (click any book to open its intro spread)
 - `menu-intro.png` — Book II opened intro spread: left 3D holo card, right map intro + **进入故事** button

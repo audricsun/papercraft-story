@@ -3,3 +3,9 @@
 
 # OS/editor noise
 .DS_Store
+
+# Local review captures and holo-card workspace intermediates (not runtime assets)
+frames/
+cards/wuyin-forest/01_raw_layers/
+cards/wuyin-forest/02_matted/
+cards/wuyin-forest/03_processed/
