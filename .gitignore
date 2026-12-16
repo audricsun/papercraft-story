@@ -1,0 +1,5 @@
+# Local agent skills/tooling — not part of the game project
+.opencode/
+
+# OS/editor noise
+.DS_Store
