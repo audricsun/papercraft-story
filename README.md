@@ -225,13 +225,14 @@ Two deployment options:
 1. **Branch deploy (simplest)**: push the repo to GitHub → **Settings → Pages → Build and deployment → Source: Deploy
    from a branch → `main` / `(root)`** → Save. `.nojekyll` at the repo root stops Jekyll from preprocessing the static
    files.
-2. **GitHub Actions (included)**: `.github/workflows/pages.yml` deploys the repo root whenever `main` is pushed or the
-   workflow is run manually. Set **Settings → Pages → Source: GitHub Actions** once.
+2. **GitHub Actions (included)**: `.github/workflows/pages.yml` stages only the runtime files (`index.html`,
+   `abyss.html`, scenes, `src/`, `lib/`, `vendor/`, `audio/` and `cards/wuyin-forest/output/`) into `_site/` and deploys
+   that whenever `main` is pushed or the workflow is run manually. Raw card layers, review `frames/` and `docs/` stay in
+   the repo but are not published. Set **Settings → Pages → Source: GitHub Actions** once.
 
 Notes: everything uses relative URLs (`./vendor`, `./cards`, `audio/samples/...`), so it works under the `/<repo>/`
-subpath; the repo is ~123 MB (largest single file ~8.3 MB), below GitHub Pages' 1 GB site / 100 MB file limits. If the
-source frames don't need to be public, they can be excluded from the deploy artifact later (`.opencode/` is already
-.gitignored and never uploaded).
+subpath; the deployed runtime site is ~18 MB (largest single file ~6.4 MB), below GitHub Pages' 1 GB site / 100 MB file
+limits.
 
 ## Review frames
 

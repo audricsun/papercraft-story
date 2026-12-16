@@ -25,10 +25,17 @@ jobs:
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      - name: Stage runtime site
+        run: |
+          mkdir -p _site/cards/wuyin-forest
+          cp index.html abyss.html scene.js scene-abyss.js harness.js .nojekyll _site/
+          cp -R src lib vendor audio _site/
+          cp -R cards/wuyin-forest/output _site/cards/wuyin-forest/
+          du -sh _site
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
