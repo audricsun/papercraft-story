@@ -104,7 +104,7 @@ const LOOP_SEC = LOOP_BEATS * BEAT;
 export function createGameAudio({ enabled = true } = {}) {
   const A = {
     enabled, ctx: null, loading: null, loaded: false, failed: 0, muted: false,
-    samples: {}, reverseCache: new Map(),
+    samples: {}, reverseCache: new Map(), noiseBuf: null,
     master: null, comp: null, musicBus: null, sfxBus: null, convolver: null, wet: null, musicSend: null, sfxSend: null,
     musicOn: false, nextLoopAt: 0, timer: null, sfxAt: new Map(), lastSfx: new Map(),
   };
@@ -190,6 +190,42 @@ export function createGameAudio({ enabled = true } = {}) {
     return rev;
   }
 
+  function noiseBuffer() {
+    if (A.noiseBuf) return A.noiseBuf;
+    const ctx = A.ctx, len = Math.floor(ctx.sampleRate * 1.0), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let seed = 0x9e3779b9;
+    for (let i = 0; i < len; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; d[i] = (seed / 4294967296) * 2 - 1; }
+    A.noiseBuf = buf; return buf;
+  }
+
+  /** Short filtered paper-air / transient noise layer for attack SFX (filtered noise over the played air). */
+  A.noise = (opts = {}) => {
+    if (!A.ctx || !A.enabled) return null;
+    const ctx = A.ctx, when = opts.when != null ? opts.when : ctx.currentTime + (opts.at || 0);
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(); src.loop = true;
+    src.playbackRate.setValueAtTime(opts.rate || 1, when);
+    let node = src;
+    if (opts.filter) {
+      const f = ctx.createBiquadFilter(); f.type = opts.filter;
+      const f0 = Math.max(30, opts.freq ?? 1400); f.frequency.setValueAtTime(f0, when);
+      if (opts.freqEnd) f.frequency.exponentialRampToValueAtTime(Math.max(30, opts.freqEnd), when + Math.max(0.03, opts.filterDur ?? opts.dur ?? 0.2));
+      f.Q.value = opts.q ?? 0.8; node.connect(f); node = f;
+    }
+    if (opts.pan && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner(); p.pan.setValueAtTime(Math.max(-1, Math.min(1, opts.pan)), when);
+      node.connect(p); node = p;
+    }
+    const g = ctx.createGain(), dur = Math.max(0.03, opts.dur ?? 0.2), gain = Math.max(0.0002, opts.gain ?? 0.15);
+    const attack = Math.min(dur * 0.8, Math.max(0.0015, opts.attack ?? 0.003)), release = Math.max(0.02, opts.release ?? 0.1);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(gain, when + attack);
+    if (dur > attack + 0.01) g.gain.setValueAtTime(gain, when + dur);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur + release);
+    node.connect(g); g.connect(opts.bus || A.sfxBus);
+    try { src.start(when, Math.max(0, Math.min(0.95, opts.offset ?? 0))); src.stop(when + dur + release + 0.06); } catch {}
+    return src;
+  };
+
   /** Low-level sample voice. when = absolute AudioContext time, or `at` seconds from now. */
   A.tone = (inst, midi, opts = {}) => {
     if (!A.ctx || !A.loaded || !A.enabled) return null;
@@ -254,35 +290,55 @@ export function createGameAudio({ enabled = true } = {}) {
       A.tone('xylophone', 'C5', { gain: 0.05, dur: 0.06, release: 0.05 });
     },
     saber() {
-      A.tone('harp', 'A4', { gain: 0.19, dur: 0.24, slide: -7, slideDur: 0.22, reverse: true, filter: 'bandpass', freq: 850, freqEnd: 3200, q: 0.8, attack: 0.015, release: 0.06, pan: 0.1 });
-      A.tone('flute', 'E5', { gain: 0.13, dur: 0.2, slide: 8, slideDur: 0.18, filter: 'highpass', freq: 650, attack: 0.008, release: 0.06, pan: -0.15, semis: 2 });
-      A.tone('xylophone', 'A5', { gain: 0.045, dur: 0.11, slide: 4, release: 0.05, pan: 0.22 });
+      // 光刃: quick rising hard-light hum + airy crescent sweep + bright edge shimmer
+      A.tone('cello', 'A2', { gain: 0.16, dur: 0.26, slide: 19, slideDur: 0.15, attack: 0.012, release: 0.08, filter: 'bandpass', freq: 220, freqEnd: 1900, q: 1.5, pan: -0.06 });
+      A.tone('flute', 'A4', { gain: 0.15, dur: 0.27, slide: 19, slideDur: 0.19, reverse: true, attack: 0.02, release: 0.1, filter: 'bandpass', freq: 800, q: 2.4, pan: 0.1 });
+      A.noise({ gain: 0.12, dur: 0.22, attack: 0.03, release: 0.1, filter: 'bandpass', freq: 900, freqEnd: 4200, q: 1.2, offset: 0.13, pan: 0.14 });
+      A.tone('harp', 'A5', { at: 0.025, gain: 0.1, dur: 0.2, slide: -7, slideDur: 0.18, filter: 'highpass', freq: 1400, release: 0.09, pan: -0.16 });
+      A.tone('xylophone', 'C7', { at: 0.04, gain: 0.045, dur: 0.08, slide: -7, release: 0.06, pan: 0.22 });
     },
     saberHit() {
-      A.tone('xylophone', 'C6', { gain: 0.2, dur: 0.12, release: 0.09, pan: 0.15 });
-      A.tone('piano', 'A2', { gain: 0.19, dur: 0.16, release: 0.16, filter: 'lowpass', freq: 750 });
-      A.tone('harp', 'E5', { gain: 0.12, dur: 0.19, release: 0.12, pan: -0.12 });
+      // crisp paper-metal contact: bright zap + dry snap + low body
+      A.tone('xylophone', 'C7', { gain: 0.16, dur: 0.1, slide: -12, slideDur: 0.08, filter: 'bandpass', freq: 3400, freqEnd: 1200, q: 1.8, release: 0.08, pan: 0.14 });
+      A.tone('harp', 'E5', { gain: 0.12, dur: 0.14, slide: -9, filter: 'bandpass', freq: 1800, freqEnd: 640, q: 1.6, release: 0.09, pan: -0.14 });
+      A.noise({ gain: 0.11, dur: 0.07, attack: 0.002, release: 0.06, filter: 'bandpass', freq: 2800, freqEnd: 900, q: 1.4, offset: 0.37 });
+      A.tone('piano', 'A2', { gain: 0.17, dur: 0.14, slide: -3, release: 0.13, filter: 'lowpass', freq: 820 });
     },
     shot() {
-      const seq = ['C6', 'G5', 'C6', 'E6', 'G6', 'C7'];
-      seq.forEach((n, i) => A.tone('xylophone', n, { at: i * 0.012, gain: 0.075, dur: 0.1, slide: -4, release: 0.05, pan: (i - 2.5) * 0.13, filter: 'highpass', freq: 220 }));
-      A.tone('piano', 'C2', { gain: 0.23, dur: 0.18, slide: -2, release: 0.16, filter: 'lowpass', freq: 360 });
-      A.tone('harp', 'A4', { gain: 0.11, dur: 0.17, reverse: true, release: 0.08, pan: 0.1 });
+      // 霰射: one low thump, one paper-dry blast, then six tight pellet cracks across the stereo field
+      A.tone('piano', 'A1', { gain: 0.27, dur: 0.17, slide: -8, slideDur: 0.1, release: 0.16, filter: 'lowpass', freq: 420, freqEnd: 140 });
+      A.tone('cello', 'C2', { gain: 0.19, dur: 0.14, slide: -3, release: 0.12, filter: 'lowpass', freq: 320 });
+      A.noise({ gain: 0.22, dur: 0.11, attack: 0.002, release: 0.12, filter: 'bandpass', freq: 1500, freqEnd: 420, q: 0.7, offset: 0.21 });
+      A.noise({ gain: 0.1, dur: 0.2, attack: 0.004, release: 0.14, filter: 'lowpass', freq: 800, freqEnd: 220, q: 0.9, offset: 0.52 });
+      const pans = [-0.48, -0.3, -0.12, 0.08, 0.27, 0.46];
+      for (let i = 0; i < 6; i++) {
+        A.noise({ at: i * 0.011, gain: 0.075 - i * 0.006, dur: 0.035, attack: 0.0015, release: 0.045, filter: 'bandpass', freq: 2600 - i * 130, freqEnd: 950, q: 1.1, offset: 0.08 + i * 0.137, pan: pans[i] });
+        A.tone('xylophone', i % 2 ? 'G6' : 'C8', { at: i * 0.011, gain: 0.034, dur: 0.055, slide: -18 - i * 2, slideDur: 0.045, filter: 'bandpass', freq: 2500, q: 1.2, release: 0.045, pan: pans[i] });
+      }
+      A.tone('harp', 'E4', { at: 0.012, gain: 0.07, dur: 0.18, reverse: true, filter: 'bandpass', freq: 900, freqEnd: 2600, q: 1.0, release: 0.07, pan: 0.04 });
     },
     shotHit() {
-      A.tone('xylophone', 'G5', { gain: 0.08, dur: 0.07, slide: -3, release: 0.04 });
+      A.noise({ gain: 0.085, dur: 0.05, attack: 0.0015, release: 0.05, filter: 'bandpass', freq: 1800, freqEnd: 700, q: 1.1, offset: 0.43 });
+      A.tone('xylophone', 'G5', { gain: 0.07, dur: 0.07, slide: -5, release: 0.045, pan: 0.06 });
       A.tone('piano', 'E3', { gain: 0.1, dur: 0.1, release: 0.09, filter: 'lowpass', freq: 650 });
     },
     missile() {
-      A.tone('flute', 'A4', { gain: 0.14, dur: 0.42, slide: 19, slideDur: 0.38, filter: 'bandpass', freq: 650, freqEnd: 2500, q: 1.3, release: 0.1, pan: -0.1 });
-      A.tone('harp', 'E4', { gain: 0.11, dur: 0.36, reverse: true, release: 0.1, pan: 0.15 });
-      A.tone('xylophone', 'G5', { at: 0.36, gain: 0.05, dur: 0.1, release: 0.07 });
+      // 追踪飞弹: launch pop, rising rocket motor sweep, and a two-note lock-on chime
+      A.tone('piano', 'A1', { gain: 0.18, dur: 0.12, slide: -4, release: 0.1, filter: 'lowpass', freq: 360 });
+      A.noise({ gain: 0.16, dur: 0.42, attack: 0.02, release: 0.12, filter: 'bandpass', freq: 420, freqEnd: 2400, q: 1.4, offset: 0.29 });
+      A.noise({ at: 0.05, gain: 0.07, dur: 0.34, attack: 0.03, release: 0.1, filter: 'highpass', freq: 1800, freqEnd: 3400, q: 0.8, offset: 0.63, pan: 0.12 });
+      A.tone('cello', 'A2', { gain: 0.12, dur: 0.38, slide: 24, slideDur: 0.34, attack: 0.02, release: 0.1, filter: 'bandpass', freq: 260, freqEnd: 1500, q: 1.6, pan: -0.08 });
+      A.tone('flute', 'A4', { gain: 0.09, dur: 0.38, slide: 19, slideDur: 0.34, filter: 'bandpass', freq: 700, freqEnd: 2800, q: 2.0, release: 0.1, pan: 0.08, reverse: true });
+      A.tone('xylophone', 'E6', { gain: 0.055, dur: 0.1, slide: 5, slideDur: 0.08, release: 0.08, pan: 0.18 });
+      A.tone('xylophone', 'A6', { at: 0.075, gain: 0.045, dur: 0.12, slide: 5, slideDur: 0.09, release: 0.09, pan: -0.18 });
     },
     explosion() {
-      A.tone('piano', 'A1', { gain: 0.32, dur: 0.3, slide: -5, slideDur: 0.28, release: 0.25, filter: 'lowpass', freq: 480, freqEnd: 150 });
-      A.tone('cello', 'C2', { gain: 0.22, dur: 0.26, release: 0.22, filter: 'lowpass', freq: 380 });
+      A.tone('piano', 'A1', { gain: 0.3, dur: 0.3, slide: -5, slideDur: 0.28, release: 0.25, filter: 'lowpass', freq: 480, freqEnd: 150 });
+      A.tone('cello', 'C2', { gain: 0.23, dur: 0.26, release: 0.22, filter: 'lowpass', freq: 380 });
+      A.noise({ gain: 0.22, dur: 0.3, attack: 0.004, release: 0.25, filter: 'lowpass', freq: 1300, freqEnd: 180, q: 0.7, offset: 0.15 });
+      A.noise({ gain: 0.09, dur: 0.14, attack: 0.002, release: 0.12, filter: 'bandpass', freq: 2600, freqEnd: 800, q: 0.9, offset: 0.71, pan: 0.1 });
       A.tone('xylophone', 'G5', { gain: 0.1, dur: 0.14, slide: -5, release: 0.08, pan: 0.2 });
-      A.tone('harp', 'A4', { gain: 0.14, dur: 0.24, reverse: true, release: 0.09, pan: -0.15 });
+      A.tone('harp', 'A4', { gain: 0.12, dur: 0.24, reverse: true, release: 0.09, pan: -0.15 });
     },
     hurt() {
       A.tone('piano', 'A2', { gain: 0.22, dur: 0.18, release: 0.16, filter: 'lowpass', freq: 900 });

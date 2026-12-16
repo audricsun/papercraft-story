@@ -1,0 +1,47 @@
+{
+  "title": "雾隐森林",
+  "badge": "UR · 第二册",
+  "subtitle": "3D 全息流麻收藏卡",
+  "label_mode": "on_card",
+  "ui_lang": "zh",
+  "studio_bg_label": "暗绒展台",
+  "theme_palette": "emerald-jade",
+  "bg_preset": "celestial_nebula",
+  "holo_pattern": "cosmos_waves",
+  "material_preset": "sar_quicksand",
+  "lighting_preset": "golden_hour",
+  "fallback_frame": "classic_sar_gold",
+  "frame_tint": "auto",
+  "mid_fit": "auto",
+  "face_box": null,
+  "key_color": "auto",
+  "seed": 20261216,
+  "breakout": {
+    "enabled": false,
+    "mode": "top",
+    "until_v": 0.62,
+    "feather": 0.05
+  },
+  "prop_fx": {
+    "enabled": false,
+    "start_uv": [
+      0.5,
+      0.72
+    ],
+    "tip_uv": [
+      0.5,
+      0.25
+    ],
+    "tint": "auto",
+    "gain": 0.9,
+    "feather_sigma": 1.6,
+    "exclude_skin_in_exclude_zones": true,
+    "mask_polygons": [],
+    "exclude_polygons": []
+  },
+  "motion_motif": {
+    "kind": "embers",
+    "color1": "auto",
+    "color2": "auto"
+  }
+}

@@ -20,10 +20,11 @@
  * FORMAT     1920x1080 web game (60 fps); the same world reframes for 9:16 / 1:1 through ?size or ?aspect.
  * GROUND     printed mossy forest floor: torn moss patches, a winding torn parchment path with a darker fringe,
  *            a torn-bank stream with ripples, reeds and lily pads, packed-earth boss ring with root runes.
- * LAYOUT     path bottom-right → entrance glade (skeleton, disguised treant) → minotaur clearing (left) → temple
- *            ruins (upper left, two Zeus guards) → jetty & stream (centre, carp, bank archer) → Creation Stone glade
- *            (upper middle-left, mixed treant + skeleton) → boss ring (top centre, Tree King, two low platforms,
- *            giant landmark tree, portal behind). Hero starts bottom-right on the path.
+ * LAYOUT     a long serpentine route (south entrance → ruins → jetty & stream → four sweeping forest bends → far
+ *            north boss ring): slow path start, scattered encounters ~14+ units apart along the road, optional
+ *            Creation Stone side glade, Tree King ring with two low platforms, giant landmark tree and portal
+ *            behind at the far end. Hero starts bottom-right in the authored overview; on first movement the follow
+ *            camera glides smoothly to keep him centred.
  * MOTION     every piece rises on its hinge (default FlapSpring), hero walks/turns with paper stride, enemies slide
  *            and wobble, projectiles rotate/slide, spikes/portal fold up on hinges, mist/leaves drift on the fixed clock.
  * LIFE       falling moss/olive leaves, glowing pollen/spores, drifting paper mist banks, cloud shadows, a few fireflies.
@@ -42,7 +43,7 @@ import { createLife } from './lib/paper-life.js';
 import { createHarness } from './harness.js';
 import * as ART from './src/art.js';
 import { buildHero } from './src/hero.js';
-import { createGameAudio } from './src/audio.js';
+import { createGameAudio } from './src/audio.js?v=20261216-book1';
 
 const { C } = ART;
 const D = P2.draw2;
@@ -51,9 +52,13 @@ const PI = Math.PI;
 
 // ---------------------------------------------------------------- map geometry ------------------------------------
 const HERO_AT = [13.2, 6.2];
-const ARENA = { x: 3, z: -24.5, r: 8.2, bossX: 3, bossZ: -27.0 };
-const PORTAL_AT = [3, -29.4];
+// An extended serpentine forest route: south glades/ruins, the stream crossing, four north bends, then a second
+// stretch across the Whisper Pond, waystone ruins and ruins Shrine before the Tree King's ring at the far end.
+const ARENA = { x: 4.2, z: -126.4, r: 8.6, bossX: 4.2, bossZ: -128.9 };
+const PORTAL_AT = [4.2, -131.3];
 const STONE_AT = [-8.2, -16.6];
+const POND = { x: -15.6, z: -91.4, rx: 3.2, rz: 2.6 };
+const pondIn = (x, z, pad = 0) => ((x - POND.x) / (POND.rx + pad)) ** 2 + ((z - POND.z) / (POND.rz + pad)) ** 2 < 1;
 const CARP_HOME = [4.2, -8.3];
 const JETTY = { x: 4.0, z: -4.25, w: 2.7, d: 3.5, h: 0.55 };
 const STREAM_HALF = 2.9;
@@ -64,7 +69,7 @@ const circlePts = (cx, cz, r, n = 30, wob = 0.05, ph = 0) => Array.from({ length
   return [cx + Math.cos(a) * r * w, cz + Math.sin(a) * r * w];
 });
 const southPath = P2.pathLine([[17.4, 10.4], [13.4, 6.4], [9, 3.6], [4, 1.6], [-2, -0.4], [-8, -1.8], [-12, -4.1], [-15.4, -6.1], [-12.2, -5.0], [-6, -4.7], [0, -5.0], [3.2, -4.5]], { step: 0.6 });
-const northPath = P2.pathLine([[4.0, -10.9], [2, -13.2], [-2, -14.2], [-4.6, -15.6], [-3.6, -18.4], [-0.4, -20.4], [2.6, -22.8], [3, -25.2]], { step: 0.6 });
+const northPath = P2.pathLine([[4.0, -10.9], [9.6, -13.4], [11.6, -17.2], [10.2, -21.4], [5.6, -24.2], [-0.8, -24.8], [-7.0, -24.4], [-12.4, -26.4], [-15.0, -30.4], [-13.2, -34.6], [-8.4, -37.4], [-2.0, -38.0], [4.4, -38.8], [9.6, -41.0], [10.8, -45.2], [7.6, -49.4], [2.2, -51.2], [-4.0, -50.8], [-9.8, -52.0], [-13.2, -55.8], [-10.4, -59.6], [-5.2, -60.6], [0.0, -60.6], [4.0, -59.8], [8.4, -61.4], [11.8, -64.8], [11.6, -69.2], [8.4, -72.4], [3.2, -73.6], [-2.4, -73.0], [-7.8, -74.2], [-12.6, -77.2], [-14.4, -81.6], [-11.8, -85.8], [-7.0, -87.6], [-1.6, -87.8], [3.8, -89.4], [8.4, -92.4], [10.4, -96.6], [8.6, -100.8], [4.2, -103.0], [-1.2, -103.2], [-6.6, -104.8], [-10.8, -108.2], [-11.4, -112.8], [-8.0, -116.0], [-2.8, -117.2], [2.8, -116.8], [4.2, -118.6]], { step: 0.6 });
 const pathDist = (x, z) => Math.min(southPath.dist(x, z), northPath.dist(x, z));
 const streamDist = (x, z) => Math.abs(z - streamZ(x)) - STREAM_HALF;
 const arenaDist = (x, z) => Math.hypot(x - ARENA.x, z - ARENA.z) - ARENA.r;
@@ -77,12 +82,11 @@ const SKIP_MENU = QP.has('capture') || QP.has('test') || QP.has('start');
 if (SKIP_MENU) document.documentElement.classList.add('skip-fade');
 const AUDIO_ENABLED = !QP.has('capture') && !QP.has('test');
 const Sound = createGameAudio({ enabled: AUDIO_ENABLED });
-if (AUDIO_ENABLED) Sound.preload();
 const H = createHarness({
-  bounds: { x0: -46, x1: 46, z0: -46, z1: 26 }, ground: C.ground, stock: '#eef0e2',
-  view: { pitch: 42, dist: 68, target: [0, 1.5, -8] }, testView: { dist: 34, target: [2, 1.5, -3] },
+  bounds: { x0: -48, x1: 50, z0: -150, z1: 26 }, ground: C.ground, stock: '#eef0e2',
+  view: { pitch: 42, dist: 68, target: [0, 1.5, -8], follow: [0, 0] }, testView: { dist: 34, target: [2, 1.5, -3] },
   play: true, walk: { step: 0.9, radius: 0.6 }, autoOpen: SKIP_MENU,
-  walkArea: { x0: -25, x1: 25, z0: -32, z1: 10 }, camBox: { x0: -5, x1: 5, z0: -24, z1: -4 },
+  walkArea: { x0: -20, x1: 21, z0: -133.5, z1: 20 },
   subject: HERO_AT,
   light: { key: '#fff0d2', keyIntensity: 2.9, keyDir: [-0.78, 0.86, 0.52], fill: '#cfdad2', fillIntensity: 0.85, fillDir: [0.45, 0.5, 1.0],
     sky: '#e8efe1', ground: '#7f8a6e', skyIntensity: 0.5, leak: '#2d3f30', softness: 0.26, maxPenumbra: 1.4 },
@@ -93,6 +97,36 @@ const { walk, flags } = H;
 const THREE = H.THREE;
 const popup = (pts, paint, o = {}) => H.popup(pts, paint, { res: 0.95, edge: 0.062, ...o });
 
+// ---------------------------------------------------------------- zone culling for the long map ----------------
+// Decor is bucketed by world z and only shown within ~40 units of the camera target; the far parts of the expanded
+// forest are neither drawn nor rendered into the shadow map until SR-7 walks near them.
+const propZones = new Map();
+const ZONE_SIZE = 16, ZONE_MARGIN = 42;
+let zoneCullKey = '', zoneCullT = 0, zoneCullZ = NaN;
+function zoneAdd(handle) {
+  if (!handle || !handle.group) return handle;
+  const z = handle.z ?? handle.group.position.z ?? 0;
+  const zi = Math.floor(z / ZONE_SIZE);
+  let b = propZones.get(zi);
+  if (!b) { b = { items: [], vis: true }; propZones.set(zi, b); }
+  b.items.push(handle);
+  return handle;
+}
+function updatePropZoneCull(cz) {
+  const lo = cz - ZONE_MARGIN, hi = cz + ZONE_MARGIN;
+  const zi0 = Math.floor((lo - ZONE_SIZE) / ZONE_SIZE), zi1 = Math.floor((hi + ZONE_SIZE) / ZONE_SIZE);
+  const key = zi0 + ':' + zi1;
+  if (key === zoneCullKey) return;
+  zoneCullKey = key;
+  for (const [zi, b] of propZones) {
+    const z0 = zi * ZONE_SIZE, z1 = z0 + ZONE_SIZE;
+    const vis = z1 >= lo && z0 <= hi;
+    if (vis === b.vis) continue;
+    b.vis = vis;
+    for (const h of b.items) if (h?.group) h.group.visible = vis;
+  }
+}
+
 // ---------------------------------------------------------------- printed ground ----------------------------------
 H.printGround(({ g, ppu, X, Z, rnd, washes, torn, bandOf, ribbon, line, drifts, water }) => {
   washes([C.wash, C.wash, C.washWarm, C.washWarm, C.mossDeep]);
@@ -101,7 +135,7 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, bandOf, ribbon, line, drifts, 
     torn(pts, col, fringe);
   };
   // dark mossy patches and paler clearings
-  for (const [x, z, rx, rz, ph, col] of [[-19, 2, 7, 4, 1, '#8da083'], [16, -14, 8, 5, 2, '#8aa080'], [-20, -18, 7, 4.5, 3, '#889c7c'], [14, 6, 5, 3, 4, '#c2cab3'], [-2, -22, 6, 3.5, 5, '#c6ccb7'], [-8, -1, 5, 3, 6, '#90a284'], [10, -28, 6, 3, 7, '#84977a'], [-22, 8, 4.5, 2.5, 8, '#c4ccb3']]) blob(x, z, rx, rz, ph, col);
+  for (const [x, z, rx, rz, ph, col] of [[-19, 2, 7, 4, 1, '#8da083'], [16, -14, 8, 5, 2, '#8aa080'], [-20, -18, 7, 4.5, 3, '#889c7c'], [14, 6, 5, 3, 4, '#c2cab3'], [-2, -22, 6, 3.5, 5, '#c6ccb7'], [-8, -1, 5, 3, 6, '#90a284'], [10, -28, 6, 3, 7, '#84977a'], [-22, 8, 4.5, 2.5, 8, '#c4ccb3'], [10, -16, 5, 3.5, 1.7, '#c6ccb7'], [-14, -30, 6, 4, 2.4, '#c4ccb3'], [9, -42, 6, 4, 3.6, '#c2cab3'], [-12, -53, 6, 4, 4.8, '#c6ccb7'], [2, -66, 10, 8, 5.9, '#bcc4ae'], [10, -68, 6, 4.5, 1.2, '#8da083'], [-8, -82, 6, 4, 2.2, '#c4ccb3'], [8, -94, 6, 4, 3.4, '#c2cab3'], [-6, -109, 6, 4.5, 4.6, '#84977a'], [4, -126, 11, 9, 5.8, '#bcc4ae'], [-16, -121, 5, 3.5, 6.7, '#c6ccb7'], [16, -112, 5, 3.5, 7.6, '#c4ccb3']]) blob(x, z, rx, rz, ph, col);
   // boss ring packed earth + rune rings + root cracks
   torn(circlePts(ARENA.x, ARENA.z, ARENA.r + 0.5, 34, 0.045, 0.7), '#b0a88d', 'rgba(240,236,214,0.7)');
   torn(circlePts(ARENA.x, ARENA.z, ARENA.r - 0.9, 34, 0.03, 2.1), '#a79f85', 'rgba(240,236,214,0.35)');
@@ -116,19 +150,26 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, bandOf, ribbon, line, drifts, 
   g.strokeStyle = P2.rgba('#6f7568', 0.4); g.lineWidth = 0.07 * ppu;
   for (let k = 0; k < 7; k++) { g.beginPath(); const y = Z(-9.4 + k * 0.9); g.moveTo(X(-18.8), y); g.lineTo(X(-11.8), y); g.stroke(); }
   for (let k = 0; k < 8; k++) { g.beginPath(); const x = X(-18.8 + k * 1.0); g.moveTo(x, Z(-9.4)); g.lineTo(x + (k % 2 ? 0.3 : -0.2) * ppu, Z(-4.2)); g.stroke(); }
+  // waystone ruins & northern shrine flagstones
+  for (const [fx, fz, fr] of [[15.6, -67.4, 4.0], [-16.0, -109.4, 4.2]]) {
+    torn(circlePts(fx, fz, fr, 16, 0.08, 1.9), '#a6ab9b', 'rgba(236,236,220,0.55)');
+    g.strokeStyle = P2.rgba('#6f7568', 0.36); g.lineWidth = 0.07 * ppu;
+    for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(X(fx - fr * 0.72), Z(fz - fr * 0.6 + k * fr * 0.3)); g.lineTo(X(fx + fr * 0.72), Z(fz - fr * 0.6 + k * fr * 0.3)); g.stroke(); }
+    for (let k = 0; k < 5; k++) { const x = X(fx - fr * 0.72 + k * fr * 0.36); g.beginPath(); g.moveTo(x, Z(fz - fr * 0.6)); g.lineTo(x + (k % 2 ? 0.25 : -0.18) * ppu, Z(fz + fr * 0.6)); g.stroke(); }
+  }
   // paths: darker fringe, torn pale strip, worn pale centre
   for (const p of [southPath, northPath]) {
     line(p.pts, 3.15, P2.rgba(C.pathEdge, 0.2));
     torn(bandOf(p.pts, 1.35), C.path, 'rgba(247,243,224,0.65)');
     line(p.pts, 0.28, P2.rgba('#f6f1dc', 0.45));
   }
-  for (let k = 0; k < 260; k++) {
+  for (let k = 0; k < 760; k++) {
     const p = k % 2 ? southPath : northPath, q = p.pts[Math.floor(rnd() * p.pts.length)], x = q[0] + (rnd() - 0.5) * 1.9, z = q[1] + (rnd() - 0.5) * 1.9;
     g.fillStyle = rnd() < 0.55 ? P2.rgba('#8b7e63', 0.5) : P2.rgba('#fbf6e4', 0.6);
     g.beginPath(); g.ellipse(X(x), Z(z), (0.05 + rnd() * 0.06) * ppu, (0.03 + rnd() * 0.04) * ppu, rnd() * 3, 0, PI * 2); g.fill();
   }
   // the stream: torn pale bank, teal water, deeper channel, ripples, foam line
-  const linePts = Array.from({ length: 93 }, (_, i) => [-46 + i, streamZ(-46 + i)]);
+  const linePts = Array.from({ length: 97 }, (_, i) => [-48 + i, streamZ(-48 + i)]);
   water(bandOf(linePts, STREAM_HALF), { colors: [C.water, C.waterDeep], rim: C.waterRim, rimPts: bandOf(linePts, STREAM_HALF * 1.26),
     deepPts: bandOf(linePts, STREAM_HALF * 0.54), flow: 0.04, foam: 'rgba(238,240,220,0.62)', markColor: 'rgba(240,244,226,0.78)', density: 1.35 });
   // lily pads & water stones printed on the stream (sparse, clustered)
@@ -142,6 +183,27 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, bandOf, ribbon, line, drifts, 
   for (let k = 0; k < 18; k++) {
     const x = -24 + rnd() * 48, sd = rnd() < 0.5 ? -1 : 1, z = streamZ(x) + sd * (STREAM_HALF + 0.3 + rnd() * 0.8);
     g.fillStyle = rnd() < 0.5 ? C.stoneDark : C.stone; g.beginPath(); g.ellipse(X(x), Z(z), (0.14 + rnd() * 0.2) * ppu, (0.08 + rnd() * 0.1) * ppu, rnd() * 3, 0, 7); g.fill();
+  }
+  // Whisper Pond: a torn-bank forest pond west of the second stretch, with printed lily pads and bank stones
+  {
+    const pondPts = Array.from({ length: 34 }, (_, i) => {
+      const a = i / 34 * PI * 2, w = 1 + 0.08 * Math.sin(a * 3 + 0.7) + 0.05 * Math.sin(a * 5 + 0.2);
+      return [POND.x + Math.cos(a) * POND.rx * w, POND.z + Math.sin(a) * POND.rz * w];
+    });
+    const about = (k) => pondPts.map(([x, z]) => [POND.x + (x - POND.x) * k, POND.z + (z - POND.z) * k]);
+    water(pondPts, { colors: [C.water, C.waterDeep], rim: C.waterRim, rimPts: about(1.14), deepPts: about(0.55), edge: 'torn',
+      flow: 0.9, foam: 'rgba(238,240,220,0.62)', markColor: 'rgba(240,244,226,0.8)', density: 1.0 });
+    for (let k = 0; k < 9; k++) {
+      const a = k * 2.39 + rnd() * 0.7, rr = 0.72 + rnd() * 0.22;
+      const x = POND.x + Math.cos(a) * POND.rx * rr, z = POND.z + Math.sin(a) * POND.rz * rr;
+      const rp = (0.16 + rnd() * 0.13) * ppu, aa = rnd() * PI * 2;
+      g.fillStyle = k % 3 ? P2.mix(C.leafB, C.leafC, 0.3) : sh(C.leafA, 0.1); g.beginPath(); g.moveTo(X(x), Z(z)); g.arc(X(x), Z(z), rp, aa, aa + 5.6); g.closePath(); g.fill();
+      if (k % 4 === 0) { g.fillStyle = C.cream; g.beginPath(); g.arc(X(x) + rp * 0.3, Z(z) - rp * 0.2, rp * 0.24, 0, 7); g.fill(); }
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = k * 0.53 + 0.2, x = POND.x + Math.cos(a) * (POND.rx + 0.35), z = POND.z + Math.sin(a) * (POND.rz + 0.3);
+      g.fillStyle = k % 2 ? C.stoneDark : C.stone; g.beginPath(); g.ellipse(X(x), Z(z), (0.12 + rnd() * 0.15) * ppu, (0.07 + rnd() * 0.08) * ppu, rnd() * 3, 0, 7); g.fill();
+    }
   }
   // grass ticks, tiny flowers, mushrooms and moss dots in drifts
   drifts((x, y) => {
@@ -175,23 +237,27 @@ const SETS = (() => {
 })();
 const keepOut = [];
 const mark = (x, z, r) => keepOut.push([x, z, r]);
-const freeSpot = (x, z, r = 0, pathM = 0) => streamDist(x, z) > 0.55 + r * 0.35 && pathDist(x, z) > 1.55 + r * 0.45 + pathM && keepOut.every(([kx, kz, kr]) => Math.hypot(x - kx, z - kz) > kr + r);
+const freeSpot = (x, z, r = 0, pathM = 0) => !pondIn(x, z, r * 0.4 + 0.35) && streamDist(x, z) > 0.55 + r * 0.35 && pathDist(x, z) > 1.55 + r * 0.45 + pathM && keepOut.every(([kx, kz, kr]) => Math.hypot(x - kx, z - kz) > kr + r);
 
 function addTree(x, z, { variant = null, scale = 1, kind = null, solid = true } = {}) {
   const set = kind === 'pine' ? SETS.pines : SETS.trees;
   const v = set[variant != null ? variant % set.length : Math.floor(rnd() * set.length)];
-  return popup(v.pts, null, { materials: v.mats, height: v.height, x, z, scale, cross: true, sway: kind === 'pine' ? 0.5 : 0.75, solid: solid ? (v.solid || 0.5) : 0 });
+  return zoneAdd(popup(v.pts, null, { materials: v.mats, height: v.height, x, z, scale, cross: true, sway: kind === 'pine' ? 0.5 : 0.75, solid: solid ? (v.solid || 0.5) : 0 }));
 }
 function addPine(x, z, o = {}) { return addTree(x, z, { ...o, kind: 'pine' }); }
 function addBush(x, z, { variant = null, scale = 1, yaw = (rnd() - 0.5) * 0.45, sway = 0.55 } = {}) {
   const v = SETS.bush[variant != null ? variant % 4 : Math.floor(rnd() * 4)], node = new THREE.Group();
   v.layers.forEach((L, i) => { const m = makeCard(L.pts, { materials: v.mats[i], thickness: 0.08, edgeWidth: 0.08 }); m.position.z = L.z; node.add(m); });
-  return popup(null, null, { node, height: v.height, x, z, scale, yaw, sway, solid: v.height * 0.5 });
+  return zoneAdd(popup(null, null, { node, height: v.height, x, z, scale, yaw, sway, solid: v.height * 0.5 }));
 }
+const NO_SHADOW_SETS = new Set();
 function addCard(set, x, z, { variant = null, scale = 1, yaw = (rnd() - 0.5) * 0.6, sway = 0, solid = 0 } = {}) {
   const v = set[variant != null ? variant % set.length : Math.floor(rnd() * set.length)];
-  return popup(v.pts, null, { materials: v.mats, height: v.height, x, z, scale, yaw, sway, solid });
+  const h = popup(v.pts, null, { materials: v.mats, height: v.height, x, z, scale, yaw, sway, solid });
+  if (NO_SHADOW_SETS.has(set)) h.group.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  return zoneAdd(h);
 }
+NO_SHADOW_SETS.add(SETS.ferns); NO_SHADOW_SETS.add(SETS.tufts); NO_SHADOW_SETS.add(SETS.reeds); NO_SHADOW_SETS.add(SETS.mushrooms); NO_SHADOW_SETS.add(SETS.stumps);
 
 // ---------------------------------------------------------------- built landmarks ----------------------------------
 function paintPlankWood(color, planks = 4, vertical = false) {
@@ -267,7 +333,8 @@ H.spots.jetty = [JETTY.x, JETTY.z, JETTY.w, JETTY.d, JETTY.h];
 
 // two low floating stone decks in the boss ring; h 0.70 <= walk step 0.75 so the hero can hop up
 const arenaPlatforms = [];
-for (const [px, pz] of [[-2.6, -23.25], [8.6, -23.25]]) {
+for (const [ox, oz] of [[-5.6, 1.25], [5.6, 1.25]]) {
+  const px = ARENA.x + ox, pz = ARENA.z + oz;
   const p = platform({
     w: 4.2, d: 2.5, h: 0.7, paper: H.paper, seed: Math.round(px * 13 + pz * 7 + 900), facePts: postsPts(4.2, 0.7),
     supportPts: postsPts(3.8, 0.7).map(([x, y]) => [x, y - 0.7]),
@@ -299,6 +366,25 @@ function addRuin() {
   mark(-15.2, -6.4, 5.4);
 }
 addRuin();
+
+// extra ruined waystations along the northern stretch (waystone ruins + shrine)
+function addColumnAt(x, z, h, rad, yaw, stone = C.stone) {
+  const pf = prismFold(P2.shape.ngon(8, rad), { h, roof: 'flat', paper: H.paper, seed: Math.round(Math.abs(x) * 137 + Math.abs(z) * 53 + h * 17) & 1023,
+    paints: { wall: [ART.paintColumn(stone), ART.paintColumn(sh(stone, -0.05))], roof: ART.paintColumn(sh(stone, 0.08)) }, print: H.cardOpts(x, z, 1, null, 0.82) });
+  const hnd = popup(null, null, { node: pf, height: h, x, z, yaw, solid: rad });
+  mark(x, z, rad + 0.9);
+  zoneAdd(hnd);
+  return hnd;
+}
+function addRuinCluster(wx, wz, wyaw, cols, stone = C.stone) {
+  const wall = ART.ruinWallArt();
+  const wh = popup(wall.pts, wall.paint, { x: wx, z: wz, yaw: wyaw, cross: 'quarter', holes: [wall.hole], scale: 0.88 });
+  mark(wx, wz, 2.4);
+  zoneAdd(wh);
+  for (const [x, z, h, rad, yaw] of cols) addColumnAt(x, z, h, rad, yaw, stone);
+}
+addRuinCluster(16.4, -67.0, -0.42, [[14.8, -64.2, 3.5, 0.72, -0.2], [17.9, -69.4, 2.7, 0.68, 0.15], [15.2, -71.6, 3.1, 0.7, -0.1], [17.4, -64.6, 1.2, 0.64, 0.3]], C.stone);
+addRuinCluster(-16.4, -109.6, 0.24, [[-14.6, -106.8, 3.4, 0.72, -0.1], [-18.0, -108.4, 2.6, 0.68, 0.2], [-15.8, -112.8, 3.0, 0.7, -0.15]], sh(C.stone, -0.04));
 
 // Creation Stone: floating boulder with a grassy crown, cloud skirt, stories fruit
 let stoneHandle = null, stoneTopY = 6.0;
@@ -354,20 +440,22 @@ for (let i = 0; i < 4; i++) {
 }
 
 // giant arena landmark tree & a ring of dark trees around the arena rim
-addTree(12.4, -29.6, { variant: 0, scale: 1.35 });
-mark(12.4, -29.6, 3.0);
-for (const [x, z, v, sc] of [[-6.6, -29.6, 2, 1.05], [-7.0, -19.2, 2, 0.95], [12.8, -18.8, 1, 0.98], [14.0, -25.4, 0, 0.98], [-5.4, -26.9, 1, 0.9]]) {
+addTree(ARENA.x + 9.8, ARENA.z - 3.8, { variant: 0, scale: 1.35 });
+mark(ARENA.x + 9.8, ARENA.z - 3.8, 3.0);
+for (const [ox, oz, v, sc] of [[-9.8, -3.8, 2, 1.05], [-10.4, 3.2, 2, 0.95], [10.4, 4.0, 1, 0.98], [11.0, -0.2, 0, 0.98], [-8.6, -5.0, 1, 0.9]]) {
+  const x = ARENA.x + ox, z = ARENA.z + oz;
   if (!inWater(x, z) && pathDist(x, z) > 1.5 && Math.hypot(x - PORTAL_AT[0], z - PORTAL_AT[1]) > 2.5) { addTree(x, z, { variant: v, scale: sc, solid: false }); mark(x, z, 1.6); }
 }
 
 // lantern posts at the path, jetty, ruins and arena entrance
-for (const [lx, lz, sc] of [[10.4, 4.4, 1.15], [2.1, -3.6, 1.0], [-13.6, -4.2, 1.1], [-4.3, -14.3, 1.05], [-2.0, -18.8, 1.15], [8.0, -18.8, 1.15]]) {
+for (const [lx, lz, sc] of [[10.4, 4.4, 1.15], [2.1, -3.6, 1.0], [-13.6, -4.2, 1.1], [8.8, -12.6, 1.05], [8.0, -22.0, 1.05], [-14.4, -27.8, 1.1], [-11.4, -35.4, 1.05], [2.6, -36.6, 1.05], [12.8, -43.4, 1.05], [-6.4, -47.8, 1.05], [-11.8, -58.8, 1.1], [10.2, -62.4, 1.05], [13.6, -71.4, 1.05], [1.0, -71.8, 1.05], [-10.4, -75.4, 1.05], [-15.0, -83.4, 1.05], [-3.2, -86.6, 1.05], [11.4, -93.4, 1.05], [4.8, -100.8, 1.05], [-11.8, -110.4, 1.05], [-4.6, -113.8, 1.05], [7.6, -116.4, 1.05]]) {
   if (!inWater(lx, lz) && pathDist(lx, lz) > 1.1) {
     const art = ART.lanternArt();
     const h = popup(art.pts, art.paint, { x: lx, z: lz, scale: sc, sway: 0.1, height: art.height });
     h.group.traverse((o) => { if (o.userData.setGlow) o.userData.setGlow(0.95); });
     H.lamp(lx + 0.4, 2.7 * sc, lz + 0.2, 0.55, 7);
     mark(lx, lz, 1.0);
+    zoneAdd(h);
   }
 }
 
@@ -382,11 +470,50 @@ for (let x = -23; x <= 23; x += 2.1) {
     addCard(SETS.reeds, x + (r() - 0.5) * 0.8, z, { scale: 0.85 + r() * 0.3, yaw: (r() - 0.5) * 0.7, sway: 0.7 });
   }
 }
+// reeds & stones around Whisper Pond
+for (let k = 0; k < 14; k++) {
+  const r = P2.rng(4900 + k * 53), a = k / 14 * PI * 2 + (r() - 0.5) * 0.24;
+  const x = POND.x + Math.cos(a) * (POND.rx + 0.45 + r() * 0.35), z = POND.z + Math.sin(a) * (POND.rz + 0.4 + r() * 0.3);
+  if (pathDist(x, z) < 1.5) continue;
+  if (k % 4 === 3) addCard(SETS.rocks, x, z, { scale: 0.55 + r() * 0.2, yaw: (r() - 0.5) * 0.6 });
+  else addCard(SETS.reeds, x, z, { scale: 0.8 + r() * 0.28, yaw: (r() - 0.5) * 0.7, sway: 0.7 });
+}
+
+// ---------------------------------------------------------------- hand-dressed unit positions (kept clear) ----------
+const UNIT_POS = {
+  // south approach (2 encounters), then the stream, then 6 encounters spread far apart along the four north bends
+  skeletonA: [7.2, 3.1],
+  guardBlade: [-15.8, -4.2],
+  treantA: [-2.8, -2.6],
+  minotaur: [10.5, -15.1],
+  guardSpear: [-0.1, -24.7],
+  skeletonB: [-14.2, -29.2],
+  treantB: [1.6, -36.6],
+  archer: [8.6, -48.2],
+  skeletonC: [-5.8, -52.8],
+  // second stretch: 6 more encounters spread across the waystone ruins, Whisper Pond, the spore hollow and shrine
+  skeletonD: [9.0, -66.4],
+  minotaurB: [0.6, -75.8],
+  treantC: [-14.6, -82.0],
+  guardBladeB: [4.4, -91.8],
+  archerB: [-9.6, -107.0],
+  skeletonE: [2.0, -114.6],
+  carp: [CARP_HOME[0], CARP_HOME[1]],
+  stone: [STONE_AT[0], STONE_AT[1]], boss: [ARENA.bossX, ARENA.bossZ],
+};
+for (const [k, [x, z]] of Object.entries(UNIT_POS)) {
+  if (k === 'carp') continue;
+  const rad = k === 'boss' ? 2.8 : k === 'stone' ? 2.4 : 2.1;
+  mark(x, z, rad);
+}
+mark(PORTAL_AT[0], PORTAL_AT[1], 2.2);
+mark(HERO_AT[0], HERO_AT[1], 2.2);
+mark(POND.x, POND.z, 4.4);
 
 // ---------------------------------------------------------------- hand-set landmark groups ------------------------
 // entrance glade and minotaur clearing
 for (const [x, z, v, sc] of [[17.2, 3.0, 0, 1.08], [17.6, -1.8, 1, 1.1], [8.2, 8.0, 2, 1.05], [3.4, 6.7, 3, 1.0], [0.4, 2.7, 1, 1.05], [13.4, -1.9, 4, 1.05], [-5.4, 3.0, 1, 1.1], [-13.2, 1.8, 0, 1.05], [-18.7, -0.6, 2, 1.1], [-20.4, -5.1, 1, 1.0], [-11.2, -10.9, 1, 1.05], [-20.6, -10.8, 0, 1.0]]) {
-  if (pathDist(x, z) > 2 && streamDist(x, z) > 1.2) { addTree(x, z, { variant: v, scale: sc, solid: false }); mark(x, z, 1.6); }
+  if (pathDist(x, z) > 2 && streamDist(x, z) > 1.2 && !pondIn(x, z, 1.5)) { addTree(x, z, { variant: v, scale: sc, solid: false }); mark(x, z, 1.6); }
 }
 // Creation Stone glade trees & pond-side silhouettes
 for (const [x, z, v, sc] of [[-14.6, -12.5, 1, 1.05], [-14.4, -20.6, 0, 1.05], [1.9, -13.8, 2, 0.95], [2.4, -18.0, 3, 0.95], [-9.8, -22.6, 1, 1.05], [9.6, -12.5, 0, 1.05], [-7.6, -2.1, 4, 1.0], [8.8, -1.8, 1, 1.05], [-13.6, -13.6, 3, 0.95]]) {
@@ -419,23 +546,47 @@ tightGroup(-11.8, -12.6, ['fern', 'mushroom', 'rock', 'tuft']);
 tightGroup(-12.2, -19.8, ['bush', 'fern', 'mushroom', 'tuft']);
 tightGroup(-2.2, -15.4, ['fern', 'rock', 'mushroom', 'bush']);
 tightGroup(0.6, -21.0, ['bush', 'fern', 'rock', 'tuft']);
-
-// ---------------------------------------------------------------- hand-dressed unit positions (kept clear) ----------
-const UNIT_POS = {
-  skeletonA: [7.1, 0.5], treantA: [4.7, 0.0],
-  minotaur: [-8.5, -2.4], skeletonB: [-10.8, -1.4],
-  guardSpear: [-12.8, -4.7], guardBlade: [-15.5, -5.2],
-  archer: [0.1, -12.5], carp: [CARP_HOME[0], CARP_HOME[1]],
-  treantB: [-13.4, -16.4], skeletonC: [-1.2, -17.6],
-  stone: [STONE_AT[0], STONE_AT[1]], boss: [ARENA.bossX, ARENA.bossZ],
-};
-for (const [k, [x, z]] of Object.entries(UNIT_POS)) {
-  if (k === 'carp') continue;
-  const rad = k === 'boss' ? 2.8 : k === 'stone' ? 2.4 : 2.1;
-  mark(x, z, rad);
+// northern bends: hand-set trees and little landmark clusters spread along the winding route
+for (const [x, z, v, sc] of [[14.6, -15.0, 0, 1.08], [14.4, -22.0, 1, 1.05], [6.8, -28.0, 2, 1.05], [-10.0, -18.4, 3, 1.0], [-17.0, -24.0, 0, 1.05], [-16.8, -36.4, 1, 1.05], [-6.8, -41.4, 4, 1.0], [14.0, -39.4, 2, 1.05], [14.6, -46.2, 0, 1.05], [0.6, -47.6, 1, 1.0], [-16.4, -53.0, 2, 1.05], [-6.6, -58.6, 3, 1.0], [11.2, -53.8, 0, 1.05], [-14.0, -64.4, 1, 1.0], [14.0, -58.2, 2, 1.05]]) {
+  if (pathDist(x, z) > 2.4 && streamDist(x, z) > 1.4 && Math.hypot(x - ARENA.x, z - ARENA.z) > ARENA.r + 1.8 && freeSpot(x, z, 1.2)) { addTree(x, z, { variant: v, scale: sc, solid: false }); mark(x, z, 1.7); }
 }
-mark(PORTAL_AT[0], PORTAL_AT[1], 2.2);
-mark(HERO_AT[0], HERO_AT[1], 2.2);
+// second stretch landmark trees around waystone ruins, Whisper Pond, the spore hollow, shrine and arena approach
+for (const [x, z, v, sc] of [[17.4, -60.4, 1, 1.05], [13.4, -75.4, 2, 1.0], [-2.8, -69.4, 0, 1.05], [-9.2, -71.0, 1, 1.0], [-17.8, -74.4, 3, 1.05], [-12.4, -92.6, 0, 1.05], [-18.0, -94.8, 2, 1.0], [-1.4, -81.4, 1, 1.05], [13.6, -87.4, 0, 1.05], [15.8, -98.8, 1, 1.05], [3.6, -98.2, 2, 1.05], [-1.6, -109.8, 3, 1.0], [-17.2, -102.0, 0, 1.05], [-15.2, -118.8, 1, 1.0], [15.0, -109.0, 2, 1.05], [12.8, -120.2, 0, 1.0], [-8.4, -123.6, 4, 1.0], [14.6, -130.0, 1, 0.98], [-8.0, -133.2, 2, 1.0], [14.4, -78.8, 0, 1.05], [-10.0, -61.0, 2, 1.0], [-18.2, -88.8, 1, 1.05], [0.2, -64.2, 3, 1.0], [14.2, -104.4, 1, 1.05], [-18.0, -124.0, 0, 1.05], [11.6, -114.0, 3, 1.0], [-17.4, -132.0, 1, 1.0], [9.4, -134.0, 2, 1.0]]) {
+  if (pathDist(x, z) > 2.4 && streamDist(x, z) > 1.4 && Math.hypot(x - ARENA.x, z - ARENA.z) > ARENA.r + 1.5 && freeSpot(x, z, 1.2)) { addTree(x, z, { variant: v, scale: sc, solid: false }); mark(x, z, 1.7); }
+}
+tightGroup(6.6, -14.2, ['bush', 'fern', 'mushroom', 'tuft']);
+tightGroup(-16.0, -21.6, ['bush', 'rock', 'fern', 'tuft']);
+tightGroup(12.8, -26.8, ['fern', 'mushroom', 'rock', 'bush']);
+tightGroup(-16.4, -34.2, ['rock', 'bush', 'fern', 'mushroom']);
+tightGroup(-4.6, -40.6, ['bush', 'fern', 'rock', 'tuft']);
+tightGroup(12.8, -45.4, ['fern', 'mushroom', 'bush', 'rock']);
+tightGroup(-11.4, -48.6, ['mushroom', 'fern', 'rock', 'tuft']);
+tightGroup(-15.2, -57.6, ['bush', 'rock', 'fern', 'mushroom']);
+tightGroup(-1.2, -63.8, ['tuft', 'fern', 'mushroom', 'bush']);
+// second-stretch landmark clusters
+tightGroup(13.8, -61.6, ['bush', 'fern', 'mushroom', 'tuft']);
+tightGroup(4.4, -68.8, ['fern', 'mushroom', 'rock', 'bush']);
+tightGroup(-5.4, -70.4, ['mushroom', 'mushroom', 'tuft', 'fern']);
+tightGroup(-16.2, -71.8, ['bush', 'rock', 'fern', 'tuft']);
+tightGroup(-11.0, -90.2, ['reeds', 'bush', 'fern', 'tuft'], 0.9);
+tightGroup(2.6, -82.8, ['mushroom', 'fern', 'mushroom', 'bush']);
+tightGroup(11.8, -86.6, ['bush', 'tuft', 'fern', 'rock']);
+tightGroup(13.2, -94.6, ['mushroom', 'fern', 'rock', 'mushroom']);
+tightGroup(-1.4, -95.8, ['fern', 'tuft', 'bush', 'mushroom']);
+tightGroup(-8.2, -99.4, ['mushroom', 'mushroom', 'rock', 'fern']);
+tightGroup(5.4, -106.6, ['bush', 'fern', 'tuft', 'rock']);
+tightGroup(-15.8, -116.2, ['fern', 'mushroom', 'rock', 'tuft']);
+tightGroup(8.4, -121.4, ['bush', 'rock', 'fern', 'tuft']);
+tightGroup(-11.8, -70.8, ['bush', 'fern', 'mushroom', 'tuft']);
+tightGroup(-18.2, -86.4, ['reeds', 'rock', 'fern', 'bush'], 0.9);
+tightGroup(0.8, -86.8, ['bush', 'fern', 'rock', 'tuft']);
+tightGroup(14.0, -90.0, ['mushroom', 'mushroom', 'fern', 'tuft']);
+tightGroup(-16.8, -98.8, ['rock', 'bush', 'fern', 'mushroom']);
+tightGroup(-10.4, -116.4, ['fern', 'mushroom', 'tuft', 'bush']);
+tightGroup(12.4, -113.4, ['bush', 'rock', 'fern', 'mushroom']);
+tightGroup(-17.2, -126.8, ['fern', 'rock', 'bush', 'tuft']);
+tightGroup(14.8, -126.6, ['bush', 'mushroom', 'rock', 'fern']);
+tightGroup(-11.6, -133.0, ['fern', 'tuft', 'mushroom', 'bush']);
 
 // frog nooks along the stream banks and on two lily pads (kept clear of the fill scatter)
 const frogBank = (x, side, off = 0.95) => ({ x, z: streamZ(x) + side * (STREAM_HALF + off), kind: 'bank', side, off });
@@ -446,6 +597,8 @@ const FROG_DEFS = [
   frogBank(7.4, -1, 1.0), frogBank(-10.2, -1, 0.9),
   { x: 6.0, z: streamZ(6.0) + 0.35, kind: 'water' },
   { x: -6.4, z: streamZ(-6.4) - 0.45, kind: 'water' },
+  { x: POND.x + 0.8, z: POND.z + 0.3, kind: 'water', alt: { x: POND.x - 1.2, z: POND.z - 0.8 } },
+  { x: POND.x - 1.1, z: POND.z + 1.0, kind: 'bank', alt: { x: POND.x + 1.6, z: POND.z + 1.3 } },
 ];
 for (const f of FROG_DEFS) { mark(f.x, f.z, 1.45); if (f.alt) mark(f.alt.x, f.alt.z, 1.2); }
 
@@ -454,10 +607,10 @@ rnd = P2.rng(202);
 const cellSeed = (gx, gz, salt) => (Math.imul(Math.round(gx * 10), 73856093) ^ Math.imul(Math.round(gz * 10), 19349663) ^ Math.imul(salt, 83492791)) >>> 0;
 const placedFill = keepOut.slice();
 const canFill = (x, z, r, pathM = 0) => {
-  if (inWater(x, z) || streamDist(x, z) < 0.7 + r * 0.4) return false;
+  if (inWater(x, z) || pondIn(x, z, r * 0.5 + 0.45) || streamDist(x, z) < 0.7 + r * 0.4) return false;
   if (pathDist(x, z) < 1.55 + r * 0.55 + pathM) return false;
   if (arenaDist(x, z) < 1.9 + r) return false;
-  if (Math.abs(x) > 29 || z < -44 || z > 13) return false;
+  if (Math.abs(x) > 28 || z < -142 || z > 25) return false;
   if (!H.inReach(x, z, 0.04, 2.5)) return false;
   return placedFill.every(([kx, kz, kr]) => Math.hypot(x - kx, z - kz) > kr + r);
 };
@@ -488,8 +641,9 @@ function fillCluster(cx, cz, rr) {
   take(cx, cz, 0.1);
 }
 // tree/groups scatter
-for (let gz = -43; gz <= 9; gz += 4.55) for (let gx = -26; gx <= 26; gx += 4.55) {
+for (let gz = -137; gz <= 21; gz += 4.55) for (let gx = -25; gx <= 24; gx += 4.55) {
   const rr = P2.rng(cellSeed(gx, gz, 19));
+  if (gz < -62 && rr() < 0.26) continue;   // second stretch relies on hand-set landmarks; keep scatter lighter there
   const x = gx + (rr() - 0.5) * 2.5, z = gz + (rr() - 0.5) * 2.5, l = lush(x, z);
   if (rr() > l) continue;
   if (!H.inReach(x, z, 0.04, 2.5)) continue;
@@ -505,8 +659,9 @@ for (let gz = -43; gz <= 9; gz += 4.55) for (let gx = -26; gx <= 26; gx += 4.55)
   }
 }
 // small fillers between groups
-for (let gz = -43; gz <= 10; gz += 2.55) for (let gx = -26; gx <= 26; gx += 2.55) {
+for (let gz = -138; gz <= 22; gz += 2.55) for (let gx = -25; gx <= 24; gx += 2.55) {
   const rr = P2.rng(cellSeed(gx, gz, 69));
+  if (gz < -62 && rr() < 0.24) continue;
   const x = gx + (rr() - 0.5) * 2.1, z = gz + (rr() - 0.5) * 2.1;
   if (!H.inReach(x, z, 0.02, 1.5) || lush(x, z) < 0.33) continue;
   if (!canFill(x, z, 0.42)) continue;
@@ -528,7 +683,7 @@ function paintFarHill(col) {
     P.innerShade(sh(col, -0.55), { alpha: 0.34, blurPx: 14 });
   };
 }
-for (const [hx, hz, col, w, h] of [[-25, -42.5, '#879f88', 20, 6.2], [-4, -43.4, '#7c9382', 22, 6.8], [19, -42.8, '#839a85', 20, 6.0], [30, -42.0, '#8ba089', 14, 5.2]]) {
+for (const [hx, hz, col, w, h] of [[-31, -146.5, '#879f88', 24, 6.4], [-7, -147.4, '#7c9382', 26, 7.0], [19, -146.8, '#839a85', 24, 6.2], [38, -146.0, '#8ba089', 18, 5.4]]) {
   const rr = P2.rng(Math.round(Math.abs(hx) * 37 + 11));
   const layers = Array.from({ length: 4 }, (_, k) => ({
     pts: P2.roughen(P2.shape.hill(rr, { w: w * (1 - k * 0.1), h: h * (1 - k * 0.16), bumps: 3 }), rr),
@@ -536,8 +691,8 @@ for (const [hx, hz, col, w, h] of [[-25, -42.5, '#879f88', 20, 6.2], [-4, -43.4,
   }));
   H.stack(hx, hz, layers, { yaw: 0, sway: 0, solid: 0 });
 }
-for (const [x, z, sc] of [[-30, -39.5, 1.25], [-23, -40.2, 1.3], [-16, -39.4, 1.15], [-9, -40.0, 1.25], [-1, -39.6, 1.2], [7, -40.2, 1.28], [15, -39.4, 1.15], [22, -40.0, 1.25], [29, -39.5, 1.2], [-20, -35.4, 1.15], [-6, -35.0, 1.2], [9, -35.6, 1.15], [23, -35.2, 1.2], [30, -30.0, 1.1], [-30, -30.2, 1.1], [-30, -20.0, 1.05], [30, -19.5, 1.1]]) {
-  if (!inWater(x, z) && pathDist(x, z) > 2) { addTree(x, z, { scale: sc, solid: false, kind: x % 2 ? 'pine' : null }); }
+for (const [x, z, sc] of [[-34, -142.5, 1.25], [-26, -143.2, 1.3], [-18, -142.4, 1.15], [-10, -143.0, 1.25], [-1, -142.6, 1.2], [8, -143.2, 1.28], [17, -142.4, 1.15], [25, -143.0, 1.25], [33, -142.5, 1.2], [-24, -136.4, 1.15], [-8, -136.0, 1.2], [10, -136.6, 1.15], [28, -136.2, 1.2], [-34, -122.4, 1.15], [34, -121.0, 1.15], [-36, -104.0, 1.1], [35, -104.8, 1.1], [40, -86.0, 1.1], [-38, -82.2, 1.1], [-38, -62.0, 1.05], [40, -60.5, 1.1], [-38, -40.0, 1.05], [40, -39.5, 1.1], [-38, -20.0, 1.05], [40, -19.5, 1.1], [22, 19.0, 1.25], [8, 20.5, 1.2], [-4, 20.0, 1.15], [36, 10.0, 1.1], [-34, 14.0, 1.05]]) {
+  if (!inWater(x, z) && !pondIn(x, z, 2) && pathDist(x, z) > 2) { addTree(x, z, { scale: sc, solid: false, kind: x % 2 ? 'pine' : null }); }
 }
 // big blurred cards overlapping the bottom edge sell the miniature scale
 for (const [sx, dz, sc, kind] of [[-0.92, 5.8, 1.7, 'tree'], [-0.4, 7.2, 1.5, 'bush'], [0.38, 6.4, 1.55, 'tree'], [0.94, 7.6, 1.45, 'bush']]) {
@@ -662,6 +817,73 @@ H.spots.carp = CARP_HOME;
 // ---------------------------------------------------------------- units -------------------------------------------
 const units = [];
 let bossUnit = null, stoneUnit = null, carpUnit = null;
+// Overhead HP bars: a small paper-stock bar sprite above each enemy, visible only after it has been hit.
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr); ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y); ctx.closePath();
+}
+function makeHealthBarSprite() {
+  const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 56;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+  const sprite = new THREE.Sprite(mat); sprite.center.set(0.5, 0.5); sprite.renderOrder = 120; sprite.visible = false; H.scene.add(sprite);
+  return { canvas, ctx, tex, sprite, pct: -1, defPct: -1 };
+}
+function drawUnitBar(u, force = false) {
+  const bar = u.bar; if (!bar) return;
+  const hpPct = Math.max(0, Math.min(1, u.hp / u.maxHp));
+  const defPct = u.defMax > 0 ? Math.max(0, Math.min(1, u.def / u.defMax)) : 0;
+  if (!force && Math.abs(hpPct - bar.pct) < 0.002 && Math.abs(defPct - bar.defPct) < 0.002) return;
+  bar.pct = hpPct; bar.defPct = defPct;
+  const { ctx, canvas, tex } = bar, W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const x = 12, y = 12, w = W - 24, h = H - 24;
+  ctx.save();
+  ctx.shadowColor = 'rgba(10,14,10,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+  ctx.fillStyle = 'rgba(239,231,210,0.96)'; ctx.strokeStyle = 'rgba(46,36,25,0.92)'; ctx.lineWidth = 4;
+  roundRectPath(ctx, x, y, w, h, 10); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  const ix = x + 5, iy = y + 5, iw = w - 10, ih = h - 10;
+  ctx.fillStyle = 'rgba(58,42,28,0.34)'; roundRectPath(ctx, ix, iy, iw, ih, 6); ctx.fill();
+  if (hpPct > 0) {
+    const col = hpPct > 0.5 ? '#a94337' : hpPct > 0.25 ? '#b45c35' : '#8b2f28';
+    ctx.save(); roundRectPath(ctx, ix, iy, iw, ih, 6); ctx.clip();
+    ctx.fillStyle = col; ctx.fillRect(ix, iy, iw * hpPct, ih);
+    ctx.fillStyle = 'rgba(255,238,210,0.36)'; ctx.fillRect(ix, iy, iw * hpPct, Math.max(2, ih * 0.35));
+    ctx.restore();
+  }
+  if (defPct > 0) { ctx.fillStyle = 'rgba(74,139,150,0.95)'; ctx.fillRect(ix, iy + ih - 4, iw * defPct, 3); }
+  ctx.strokeStyle = 'rgba(46,36,25,0.35)'; ctx.lineWidth = 2;
+  for (let i = 1; i < 4; i++) { const tx = ix + iw * i / 4; ctx.beginPath(); ctx.moveTo(tx, iy + 2); ctx.lineTo(tx, iy + ih - 2); ctx.stroke(); }
+  tex.needsUpdate = true;
+}
+function attachUnitBar(u) {
+  const bar = makeHealthBarSprite();
+  const boss = u.kind === 'boss';
+  bar.boss = boss;
+  bar.width = boss ? 4.0 : 2.0;
+  bar.baseHeight = boss ? 0.95 : 0.45;
+  bar.sprite.scale.set(bar.width, bar.width * (56 / 256), 1);
+  u.bar = bar;
+  drawUnitBar(u, true);
+  return bar;
+}
+function updateUnitBars() {
+  for (const u of units) {
+    if (!u.bar || !u.handle) continue;
+    const show = !!u.barOn && !u.dead && u.alive && !u.invulnerable;
+    u.bar.sprite.visible = show;
+    if (!show) continue;
+    const p = u.handle.group.position;
+    u.bar.sprite.position.set(p.x, p.y + u.height + u.bar.baseHeight, p.z);
+    drawUnitBar(u);
+  }
+}
 function makeEnemy(kind, name, x, z, art, stats, extra = {}) {
   const handle = popup(art.pts, art.paint, { x, z, scale: extra.scale || 1, sway: extra.sway ?? 0.14, height: art.height, res: extra.res || 1 });
   const u = {
@@ -670,8 +892,10 @@ function makeEnemy(kind, name, x, z, art, stats, extra = {}) {
     dead: false, hitT: 0, cast: null, wind: null, cd: { melee: 0, ranged: 0, spear: 0, wave: 0, aim: 0.6, claw: 0 }, seed: Math.floor(Math.abs(x * 31 + z * 17)) % 97,
     homeRadius: extra.homeRadius || 0, alive: true, invulnerable: !!extra.invulnerable, zone: extra.zone || null,
     speed: stats.speedRating * 0.255, ...extra.state,
+    bar: null, barOn: false,
   };
   u.def = u.defStart || 0;
+  if (kind !== 'carp' && kind !== 'stone') attachUnitBar(u);
   units.push(u);
   return u;
 }
@@ -691,7 +915,14 @@ const uGuardB = makeEnemy('guardBlade', '宙斯护卫·刀', ...UNIT_POS.guardBl
 const uArcher = makeEnemy('archer', '变异弓手', ...UNIT_POS.archer, ART.archerArt(), { maxHp: 100, defStart: 0, melee: 10, ranged: 30, speedRating: 30 }, { homeRadius: 6.5, state: { aimT: 0, aimTarget: null } });
 const uTreantB = makeEnemy('treant', '雾影树人', ...UNIT_POS.treantB, ART.treantArt(), { maxHp: 100, defStart: 0, melee: 20, ranged: 10, speedRating: 20 }, { homeRadius: 5.5, state: { revealed: false } });
 const uSkelC = makeEnemy('skeleton', '骨头人', ...UNIT_POS.skeletonC, ART.skeletonArt(), { maxHp: 20, defStart: 160, melee: 20, speedRating: 20 }, { homeRadius: 5.5 });
-for (const u of [uTreantA, uTreantB]) { u.handle.pivot.traverse((o) => { if (o.userData.setGlow) o.userData.setGlow(0.55); }); }
+// second-stretch encounters (waystone ruins → minotaur hollow → Whisper Pond → spore hollow → shrine → arena approach)
+const uSkelD = makeEnemy('skeleton', '骨头人', ...UNIT_POS.skeletonD, ART.skeletonArt(), { maxHp: 20, defStart: 160, melee: 20, speedRating: 20 }, { homeRadius: 5.5 });
+const uMinoB = makeEnemy('minotaur', '牛头人', ...UNIT_POS.minotaurB, ART.minotaurArt(), { maxHp: 200, defStart: 100, melee: 50, ranged: 10, speedRating: 20 }, { homeRadius: 6.8, radius: 1.05 });
+const uTreantC = makeEnemy('treant', '雾影树人', ...UNIT_POS.treantC, ART.treantArt(), { maxHp: 100, defStart: 0, melee: 20, ranged: 10, speedRating: 20 }, { homeRadius: 5.5, state: { revealed: false } });
+const uGuardB2 = makeEnemy('guardBlade', '宙斯护卫·刀', ...UNIT_POS.guardBladeB, ART.zeusBladeArt(), { maxHp: 200, defStart: 0, melee: 60, ranged: 30, speedRating: 20, dr: 0.2 }, { homeRadius: 5.5, radius: 1.05 });
+const uArcherB = makeEnemy('archer', '变异弓手', ...UNIT_POS.archerB, ART.archerArt(), { maxHp: 100, defStart: 0, melee: 10, ranged: 30, speedRating: 30 }, { homeRadius: 6.5, state: { aimT: 0, aimTarget: null } });
+const uSkelE = makeEnemy('skeleton', '骨头人', ...UNIT_POS.skeletonE, ART.skeletonArt(), { maxHp: 20, defStart: 160, melee: 20, speedRating: 20 }, { homeRadius: 5.5 });
+for (const u of [uTreantA, uTreantB, uTreantC]) { u.handle.pivot.traverse((o) => { if (o.userData.setGlow) o.userData.setGlow(0.55); }); }
 
 // Zeus spear guard: shield card layered in front while guarding
 const shieldArt = ART.shieldCardArt();
@@ -855,14 +1086,14 @@ const hazardMarkers = Array.from({ length: 16 }, () => makeGroundMarker(C.red, 0
 const hazardRings = Array.from({ length: 8 }, () => makeGroundMarker('#6a1f18', 0.42));
 
 // burst particles via paper-life
-const life = createLife({ scene: H.scene, camera: H.camera, heroHeight: H.heroHeight, seed: 73, wind: [0.9, 0.35], box: { w: 34, d: 30, h: 7.5 } });
+const life = createLife({ scene: H.scene, camera: H.camera, heroHeight: H.heroHeight, seed: 73, wind: [0.9, 0.35], box: { w: 44, d: 40, h: 8.2 } });
 const paperBursts = life.bursts({ capacity: 180, cut: 'confetti', colors: [C.cyan, C.cream, C.goldLight, C.leafC, C.white], size: [0.09, 0.17], gravity: 1.8, drag: 1.8 });
 function burst(x, y, z, colors, count = 10, scale = 1) {
   paperBursts.spawn([x, y, z], { count, colors, speed: [1.0, 2.0], scale, life: [0.6, 1.1], upBoost: 0.9 });
 }
 life.fallers({ count: 46, cut: 'leaf', colors: [C.leafA, C.leafB, C.leafC, C.olive, '#c8b672'], size: [0.18, 0.28], land: 8 });
 life.motes({ count: 46, colors: ['#f4e8bc', '#e7d48a', C.leafC], cut: 'disc', size: [0.035, 0.06], speed: [0.18, 0.4], height: [0.35, 2.3], rise: 0.03 });
-life.flyers({ count: 9, colors: ['#f5edb4', C.goldLight], size: 0.11, roam: 1.7, height: [0.45, 1.25], glow: 0.85, anchors: [[STONE_AT[0], STONE_AT[1] + 0.8], [-1, -14], [4, -8.5], [8, -25]] });
+life.flyers({ count: 9, colors: ['#f5edb4', C.goldLight], size: 0.11, roam: 1.7, height: [0.45, 1.25], glow: 0.85, anchors: [[STONE_AT[0], STONE_AT[1] + 0.8], [-1, -14], [4, -8.5], [8, -38], [-11, -52], [4, -66], [-16, -91], [8, -94], [-8, -110], [4, -124]] });
 // two layers of paper mist: broad drifting banks and smaller low wisps over the stream and glades
 life.mist({ count: 15, size: [5.8, 8.8], y: 1.0, alpha: 0.21, drift: 0.28, color: C.mist });
 life.mist({ count: 9, size: [3.3, 5.4], y: 0.85, alpha: 0.15, drift: 0.44, color: '#eff1e4' });
@@ -899,6 +1130,7 @@ function revealTreant(u) {
 function killUnit(u, by = '') {
   if (u.dead) return;
   u.dead = true; u.alive = false;
+  if (u.bar) u.bar.sprite.visible = false;
   if (u.invulnerable) return;
   H.fold(u.handle, false);
   if (u.kind === 'guardSpear') shieldMesh.visible = false;
@@ -916,6 +1148,7 @@ function applyDamageToUnit(u, amount, source = '') {
   let dmg = amount;
   if (u.kind === 'guardSpear' && u.shieldUp) { dmg *= 0.2; Sound.sfx('shieldClank'); }
   else if (u.kind === 'guardBlade') dmg *= 0.8;
+  u.barOn = true;
   let rem = dmg;
   if (u.def > 0) {
     const ab = Math.min(u.def, rem); u.def -= ab; rem -= ab;
@@ -1258,7 +1491,7 @@ function updateEnemy(u, dt, t) {
   }
   switch (u.kind) {
     case 'skeleton': {
-      if (d < 8.0) {
+      if (d < 6.0) {
         if (d > 1.95) moveToward(u, hp.x, hp.z, u.speed, dt);
         else if (u.cd.melee <= 0 && !u.wind) {
           u.cd.melee = 1.25; Sound.sfx('boneSwing');
@@ -1268,10 +1501,10 @@ function updateEnemy(u, dt, t) {
       stayNearHome(u); break;
     }
     case 'minotaur': {
-      if (d < 11.5) {
+      if (d < 9.8) {
         if (d < 2.7) {
           if (u.cd.melee <= 0 && !u.wind) { u.cd.melee = 1.8; Sound.sfx('heavySwing'); u.wind = { t: 0.62, dur: 0.62, type: 'melee', resolve: () => { const h2 = heroPos(), p2 = u.handle.group.position; if (Math.hypot(h2.x - p2.x, h2.z - p2.z) < 3.3) damagePlayer(50, '牛头人血斧'); } }; }
-        } else if (d < 10.5 && u.cd.ranged <= 0 && !u.wind) {
+        } else if (d < 9.2 && u.cd.ranged <= 0 && !u.wind) {
           u.cd.ranged = 3.2; Sound.sfx('axeThrow');
           const tx = hp.x, tz = hp.z;
           u.wind = { t: 0.5, dur: 0.5, type: 'ranged', resolve: () => {
@@ -1283,10 +1516,10 @@ function updateEnemy(u, dt, t) {
       stayNearHome(u); break;
     }
     case 'treant': {
-      if (d < 10) {
+      if (d < 8.2) {
         if (d > 2.1) moveToward(u, hp.x, hp.z, u.speed, dt);
         else if (u.cd.melee <= 0 && !u.wind) { u.cd.melee = 1.35; Sound.sfx('guardSwing'); u.wind = { t: 0.45, dur: 0.45, type: 'melee', resolve: () => { const h2 = heroPos(), p2 = u.handle.group.position; if (Math.hypot(h2.x - p2.x, h2.z - p2.z) < 2.7) damagePlayer(20, '雾影树人'); } }; }
-        if (d > 3.0 && d < 11 && u.cd.ranged <= 0 && !u.wind) {
+        if (d > 3.0 && d < 8.6 && u.cd.ranged <= 0 && !u.wind) {
           u.cd.ranged = 2.9; Sound.sfx('fruitThrow');
           const tx = hp.x, tz = hp.z;
           u.wind = { t: 0.42, dur: 0.42, type: 'ranged', resolve: () => { const p2 = u.handle.group.position; spawnLob('fruit', { x: p2.x, y: 3.8, z: p2.z, tx, tz, dmg: 10, owner: 'enemy', duration: 0.95, radius: 1.5, markerColor: C.orange, markerOpacity: 0.22, onLand: () => { const h2 = heroPos(); if (Math.hypot(h2.x - tx, h2.z - tz) < 1.55) { Sound.sfx('fruitHit'); damagePlayer(10, '树人果实'); } } }); } };
@@ -1305,7 +1538,7 @@ function updateEnemy(u, dt, t) {
         shieldMesh.visible = false;
         u.downT -= dt;
         if (d < 2.35) { guardAttackMelee(u, 30, 2.9, 0.42); }
-        else if (d < 11 && u.cd.spear <= 0 && !u.wind) {
+        else if (d < 9.5 && u.cd.spear <= 0 && !u.wind) {
           u.cd.spear = 2.4;
           const tx = hp.x, tz = hp.z;
           u.wind = { t: 0.38, dur: 0.38, type: 'ranged', resolve: () => {
@@ -1320,9 +1553,9 @@ function updateEnemy(u, dt, t) {
       stayNearHome(u); break;
     }
     case 'guardBlade': {
-      if (d < 11.5) {
+      if (d < 9.5) {
         if (d < 2.55) { guardAttackMelee(u, 60, 3.05, 0.5); if (d > 1.9) moveToward(u, hp.x, hp.z, u.speed * 0.4, dt); }
-        else if (d < 10.8 && u.cd.wave <= 0 && !u.wind) {
+        else if (d < 9.2 && u.cd.wave <= 0 && !u.wind) {
           u.cd.wave = 2.9;
           const tx = hp.x, tz = hp.z;
           u.wind = { t: 0.46, dur: 0.46, type: 'ranged', resolve: () => {
@@ -1334,11 +1567,11 @@ function updateEnemy(u, dt, t) {
       stayNearHome(u); break;
     }
     case 'archer': {
-      if (hp.z < -17.2) { u.aimT = 0; u.aimTarget = null; aimLine.visible = false; break; }   // don't snipe from the bank into the boss ring
+      if (G.bossFight || Math.hypot(hp.x - ARENA.x, hp.z - ARENA.z) < ARENA.r + 2.2) { u.aimT = 0; u.aimTarget = null; aimLine.visible = false; break; }   // don't snipe into the boss ring
       if (d < 3.0) {
         if (!u.wind && u.cd.melee <= 0) { u.cd.melee = 1.15; Sound.sfx('bowBonk'); u.wind = { t: 0.34, dur: 0.34, type: 'melee', resolve: () => { const h2 = heroPos(), p2 = u.handle.group.position; if (Math.hypot(h2.x - p2.x, h2.z - p2.z) < 3.4) damagePlayer(10, '弓手弓击'); } }; }
         u.aimT = 0; u.aimTarget = null; aimLine.visible = false;
-      } else if (d < 19) {
+      } else if (d < 10.2) {
         if (u.aimT > 0) {
           u.aimT += dt;
           // lock the line to where the hero was when aiming began; the hero can simply step off the red line
@@ -1353,8 +1586,8 @@ function updateEnemy(u, dt, t) {
         } else if (u.cd.aim <= 0 && !u.wind) { u.aimT = 0.001; u.aimTarget = { x: hp.x, z: hp.z }; Sound.sfx('aimTick'); log('红线瞄准 · 离开红线!'); }
         // keep mid distance
         if (!u.aimT) {
-          if (d < 6) moveToward(u, p.x + (p.x - hp.x), p.z + (p.z - hp.z), u.speed * 0.8, dt);
-          else if (d > 12.5) moveToward(u, hp.x, hp.z, u.speed * 0.7, dt);
+          if (d < 4.8) moveToward(u, p.x + (p.x - hp.x), p.z + (p.z - hp.z), u.speed * 0.8, dt);
+          else if (d > 8.0) moveToward(u, hp.x, hp.z, u.speed * 0.7, dt);
         }
       } else { u.aimT = 0; u.aimTarget = null; aimLine.visible = false; }
       stayNearHome(u); break;
@@ -1369,7 +1602,7 @@ function updateBoss(u, dt, t, d, dx, dz) {
   else u.handle.group.rotation.z = Math.sin(t * 0.9) * 0.006;
   u.handle.group.position.y = u.baseY + Math.sin(t * 1.2) * 0.04;
   if (!G.bossFight) {
-    if (Math.hypot(hp.x - ARENA.x, hp.z - ARENA.z) < ARENA.r + 1.6 && hp.z < -17.5) startBossFight();
+    if (Math.hypot(hp.x - ARENA.x, hp.z - ARENA.z) < ARENA.r + 1.2 && hp.z < ARENA.z + 7.0) startBossFight();
     return;
   }
   if (G.ended) return;
@@ -1588,7 +1821,7 @@ function endGame(victory, source = '') {
   destroyGameObjectsOnEnd();
   Sound.sfx(victory ? 'victory' : 'death');
   if (victory) {
-    DOM.overTitle.textContent = '雾隐森林 · 通关';
+    DOM.overTitle.textContent = '第二册 · 雾隐森林 · 通关';
     DOM.overText.innerHTML = '树人之王化作一地纸屑，云雾散开。<br>SR-7 走进传送门，下一页的森林正在等待。';
     log('雾隐森林通关！');
   } else {
@@ -1625,6 +1858,7 @@ function resetGame() {
   riding = false; boardGroup.visible = false;
   for (const u of units) {
     u.dead = false; u.alive = true; u.hp = u.maxHp; u.def = u.defStart || 0; u.hitT = 0; u.wind = null; u.cast = null;
+    u.barOn = false; if (u.bar) { u.bar.sprite.visible = false; drawUnitBar(u, true); }
     u.cd = { melee: 0, ranged: 0, spear: 0, wave: 0, aim: 0.6, claw: 0 };
     if (u.handle) {
       u.handle.group.visible = true;
@@ -1647,31 +1881,327 @@ function resetGame() {
 function hint(text, dur = 2.4) { setPrompt(text, dur); }
 
 // ---------------------------------------------------------------- input & HUD ------------------------------------
+let menuMode = 'shelf';        // 'shelf' | 'opening' | 'intro' | 'starting'
+let menuTimers = [];
+function clearMenuTimers() { for (const id of menuTimers) clearTimeout(id); menuTimers = []; }
+function setMenuTimer(fn, ms) { const id = setTimeout(fn, ms); menuTimers.push(id); return id; }
+function playIntroToWorld(menu) {
+  const bloom = document.getElementById('page-bloom');
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  menuMode = 'starting';
+  clearMenuTimers();
+  if (reduced) {
+    menu.classList.add('starting', 'reveal');
+    if (!SKIP_MENU) { H.setOpen(true); window.__papercraft?.resume(); }
+    bloom?.classList.add('on');
+    setMenuTimer(() => menu.classList.add('gone'), 260);
+    setMenuTimer(() => bloom?.classList.remove('on'), 900);
+    return;
+  }
+  menu.classList.add('starting');
+  // push the open pages toward the lens, wash over with a warm paper bloom, and let the rising diorama take over
+  setMenuTimer(() => { if (G.started && !SKIP_MENU) { H.setOpen(true); window.__papercraft?.resume(); } }, 140);
+  setMenuTimer(() => {
+    menu.classList.add('reveal');
+    bloom?.classList.add('on');
+    H.recordFlap({ size: 0.42, up: true, pan: 0, distance: 0.3, key: 'pageTurn' });
+  }, 260);
+  setMenuTimer(() => menu.classList.add('gone'), 1180);
+  setMenuTimer(() => bloom?.classList.remove('on'), 1460);
+}
 function startGame({ instant = false } = {}) {
   if (G.inGame) return;
+  if (holoModalOpen) closeHoloCard();
   G.inGame = true; G.started = true;
   document.body.classList.add('playing');
   const menu = document.getElementById('menu');
   if (menu) {
-    if (!instant) {
-      menu.classList.add('opening');
-      setTimeout(() => menu.classList.add('gone'), 1650);
-    } else menu.classList.add('gone');
+    if (!instant) playIntroToWorld(menu);
+    else menu.classList.add('gone');
   }
-  if (!SKIP_MENU) H.setOpen(true);
+  if (!SKIP_MENU && (!menu || instant)) H.setOpen(true);
   H.recordFlap({ size: 0.9, up: true, pan: 0, distance: 0.15, key: 'bookOpen' });
   Sound.start();
   if (!flags.TEST) {
     log('WASD 行走 · SPACE 跳跃 · J 光刃 · K 霰射 · U 飞弹 · I 骑乘');
-    hint('雾隐森林 · 沿羊皮纸小路前进，穿过溪流，击败树人之王', 4.0);
+    hint('第二册 · 雾隐森林 — 沿曲折小路前进，穿过溪流，击败尽头的树人之王', 4.0);
     updateHud();
   }
+}
+
+// ---------------------------------------------------------------- pop-up library menu ------------------------------
+const VOLUMES = {
+  1: { vol: '第一册', title: '深渊地牢', en: 'ABYSS DUNGEON', status: '可阅读', playable: true, hasCard: false,
+    cardNote: '第一册闪卡制作中',
+    blurb: '从潮汐狱门出发，沿沉链回廊与苦役刑场下潜，跨过黑水暗渠，经骨窟与符文囚室（支线符文泉）进入无光深井与深渊回廊，终点是深渊狱守的深渊之门。',
+    keys: '路线：潮汐狱门 → 沉链回廊 → 苦役刑场 → 黑水暗渠 → 骨窟 → 符文囚室 → 无光深井 → 深渊回廊 → 深渊之门\nWASD 行走 · SPACE 跳跃 · J 光刃 · K 霰射 · U 飞弹 · I 骑乘 · M 静音',
+    button: '进入故事',
+    foot: '← → 切换书册 · Esc 返回书阁 · Enter 进入故事' },
+  2: { vol: '第二册', title: '雾隐森林', en: 'WUYIN FOREST', status: '可阅读', playable: true, hasCard: true,
+    blurb: '从雾林入口出发，沿羊皮纸小径绕过神殿遗迹，在溪流渡口跨水，经过创世石林后踏上四段北境弯道，再穿过荒石废墟、镜月池、菌光谷与古灯神龛，最终抵达树人之王盘踞的环形空地。',
+    keys: '路线：入口林径 → 神殿遗迹 → 溪流渡口 → 创世石 → 北境四折 → 荒石废墟 → 镜月池 → 菌光谷 → 古灯神龛 → 树人之王\nWASD 行走 · SPACE 跳跃 · J 光刃 · K 霰射 · U 飞弹 · I 骑乘 · M 静音',
+    button: '进入故事',
+    foot: '← → 切换书册 · Esc 返回书阁 · Enter 进入故事' },
+  3: { vol: '第三册', title: '开发中', en: 'IN DEVELOPMENT', status: '开发中', playable: false, hasCard: false,
+    cardNote: '该册正在开发中',
+    blurb: '这一册正在开发中，新的地图、怪物与纸页还在制作中，敬请期待。',
+    keys: '第三册 · 开发中 · 敬请期待', button: '开发中 · 敬请期待', foot: '← → 切换书册 · Esc 返回书阁' },
+  4: { vol: '第四册', title: '开发中', en: 'IN DEVELOPMENT', status: '开发中', playable: false, hasCard: false,
+    cardNote: '该册正在开发中',
+    blurb: '这一册正在开发中，新的地图、怪物与纸页还在制作中，敬请期待。',
+    keys: '第四册 · 开发中 · 敬请期待', button: '开发中 · 敬请期待', foot: '← → 切换书册 · Esc 返回书阁' },
+  5: { vol: '第五册', title: '开发中', en: 'IN DEVELOPMENT', status: '开发中', playable: false, hasCard: false,
+    cardNote: '该册正在开发中',
+    blurb: '这一册正在开发中，新的地图、怪物与纸页还在制作中，敬请期待。',
+    keys: '第五册 · 开发中 · 敬请期待', button: '开发中 · 敬请期待', foot: '← → 切换书册 · Esc 返回书阁' },
+};
+let menuBook = 2;
+let holoModalOpen = false;
+let menuBound = false;
+
+function updateIntroContent(n) {
+  const v = VOLUMES[n];
+  if (!v) return;
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('detail-vol', v.vol); set('detail-en', v.en); set('detail-title', v.title); set('detail-blurb', v.blurb);
+  set('detail-keys', v.keys); set('detail-status', v.status); set('detail-foot', v.foot);
+  const startBtn = document.getElementById('intro-start-btn');
+  if (startBtn) { startBtn.textContent = v.button; startBtn.disabled = !v.playable; startBtn.setAttribute('aria-disabled', v.playable ? 'false' : 'true'); }
+  const book = document.getElementById('intro-book');
+  book?.classList.toggle('locked', !v.playable);
+  const cardBtn = document.getElementById('intro-holo-btn');
+  const img = document.getElementById('intro-holo-img');
+  const cap = document.getElementById('intro-card-cap');
+  const hasCard = !!v.hasCard;
+  if (cardBtn) {
+    cardBtn.classList.toggle('no-card', !hasCard);
+    cardBtn.disabled = !hasCard;
+    cardBtn.setAttribute('aria-disabled', hasCard ? 'false' : 'true');
+    cardBtn.setAttribute('aria-label', hasCard ? `打开${v.title} 3D 全息流麻收藏卡` : `该册尚无全息收藏卡`);
+  }
+  if (img) img.alt = `${v.title} 3D 全息流麻收藏卡`;
+  if (cap) cap.textContent = hasCard ? '3D 全息流麻收藏卡 · 点击赏卡' : (v.cardNote || '该册闪卡尚未制作');
+  set('intro-left-kicker', hasCard ? `${v.vol}特典 · HOLO CARD` : `${v.vol} · HOLO CARD`);
+  set('intro-ph-title', v.title);
+  set('intro-ph-note', v.cardNote || '该册闪卡尚未制作');
+}
+function selectBook(n, { focus = false } = {}) {
+  const v = VOLUMES[n];
+  if (!v) return;
+  menuBook = n;
+  const menu = document.getElementById('menu');
+  menu?.querySelectorAll('.volume').forEach((el) => {
+    const on = Number(el.dataset.book) === n;
+    el.classList.toggle('active', on);
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on && focus) el.focus({ preventScroll: true });
+  });
+  updateIntroContent(n);
+}
+function pulseLocked() {
+  const d = document.querySelector('.intro-right');
+  if (!d) return;
+  d.classList.remove('nudge'); void d.offsetWidth; d.classList.add('nudge');
+  setTimeout(() => d.classList.remove('nudge'), 420);
+}
+function ensureSpread(vol, n) {
+  if (!vol || vol.querySelector('.vol-spread')) return;
+  const v = VOLUMES[n];
+  if (!v) return;
+  const sp = document.createElement('span'); sp.className = 'vol-spread'; sp.setAttribute('aria-hidden', 'true');
+  const ltxt = n === 1 ? '铁门沉入地底，火把亮起' : '纸页展开，雾林醒来';
+  const rtxt = n === 1 ? '九区下潜 · 黑水暗渠 · 深渊狱守' : '曲折北径与林间终点';
+  sp.innerHTML = `<span class="spread-page spread-left"><span class="spread-kicker">纸境书阁 · ${v.vol}</span><span class="spread-ornament">${n === 1 ? '⌂' : '✦'}</span><span class="spread-title">${v.title}</span><span class="spread-en">${v.en}</span><span class="spread-text">${ltxt}</span></span><span class="spread-page spread-right"><span class="spread-kicker">MAP PREVIEW</span><span class="spread-ornament">❧</span><span class="spread-text">${rtxt}</span><span class="spread-page-num">— —</span></span>`;
+  const cover = vol.querySelector('.vol-cover');
+  vol.insertBefore(sp, cover);
+}
+function setIntroBookRect(cx, cy, w, h) {
+  const book = document.getElementById('intro-book');
+  if (!book) return;
+  book.style.left = `${cx.toFixed(1)}px`;
+  book.style.top = `${cy.toFixed(1)}px`;
+  book.style.width = `${Math.round(w)}px`;
+  book.style.height = `${Math.round(h)}px`;
+}
+function layoutIntroFallback() {
+  const mobile = innerWidth <= 760;
+  if (mobile) {
+    const w = Math.min(innerWidth * 0.92, 460), h = Math.min(innerHeight * 0.82, 680);
+    setIntroBookRect(innerWidth / 2, innerHeight * 0.48, w, h);
+  } else {
+    const w = Math.min(innerWidth * 0.78, 900), h = Math.min(innerHeight * 0.66, w / 1.4142);
+    setIntroBookRect(innerWidth / 2, innerHeight * 0.47, w, h);
+  }
+}
+function resetVolumeVars(menu) {
+  menu.querySelectorAll('.volume').forEach((el) => {
+    for (const k of ['--ax', '--ay', '--mx', '--my', '--ms']) el.style.removeProperty(k);
+  });
+}
+function showIntroNow() {
+  const menu = document.getElementById('menu'), intro = document.getElementById('book-intro');
+  if (!menu || !intro) return;
+  menu.classList.remove('opening', 'flip');
+  resetVolumeVars(menu);
+  syncHoloImage(menuBook === 2);
+  menu.classList.add('intro-open');
+  intro.classList.add('open'); intro.setAttribute('aria-hidden', 'false');
+  menuMode = 'intro';
+  const startBtn = document.getElementById('intro-start-btn');
+  if (startBtn && !startBtn.disabled) startBtn.focus({ preventScroll: true });
+  else document.getElementById('intro-back-btn')?.focus({ preventScroll: true });
+}
+function syncHoloImage(want) {
+  const img = document.getElementById('intro-holo-img');
+  if (!img) return;
+  if (want) {
+    if (!img.getAttribute('src')) {
+      img.classList.remove('ready');
+      img.setAttribute('src', img.dataset.src || './cards/wuyin-forest/output/holographic_card.webp');
+    }
+  } else {
+    if (img.getAttribute('src')) img.removeAttribute('src');
+    img.classList.remove('ready');
+  }
+}
+function openBookIntro(n) {
+  if (menuMode !== 'shelf' || G.inGame) return;
+  const menu = document.getElementById('menu');
+  if (!menu) return;
+  selectBook(n);
+  syncHoloImage(n === 2);
+  const active = menu.querySelector('.volume.active');
+  if (!active) return;
+  ensureSpread(active, n);
+  clearMenuTimers();
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) {
+    layoutIntroFallback();
+    showIntroNow();
+    return;
+  }
+  const fan = document.getElementById('book-fan')?.getBoundingClientRect();
+  const bw = active.offsetWidth, bh = active.offsetHeight;
+  const targetX = innerWidth / 2, targetY = innerHeight * 0.47;
+  const openScale = Math.max(1.05, Math.min((innerWidth * 0.78) / (bw * 2), (innerHeight * 0.64) / bh, 2.16));
+  // fan centre is the untransformed layout centre of every volume (left/top 50% with negative margins)
+  const layoutCx = fan ? fan.left + fan.width / 2 : innerWidth / 2;
+  const layoutCy = fan ? fan.top + fan.height / 2 : innerHeight / 2;
+  // the cover hinges on its left edge, so lift the card right by half the open spread; the opened book then centres on screen
+  const cardTargetX = targetX + bw * openScale / 2;
+  active.style.setProperty('--ax', `${(cardTargetX - layoutCx).toFixed(1)}px`);
+  active.style.setProperty('--ay', `${(targetY - layoutCy).toFixed(1)}px`);
+  active.style.setProperty('--mx', '0px');
+  active.style.setProperty('--my', '0px');
+  active.style.setProperty('--ms', openScale.toFixed(3));
+  menuMode = 'opening';
+  menu.classList.add('opening');
+  // 1) chosen card lifts out of the fan and flies to centre; the other four books fan away
+  // 2) cover swings open onto a two-page spread, then the interactive intro book takes its place exactly
+  setMenuTimer(() => {
+    menu.classList.add('flip');
+    H.recordFlap({ size: 0.65, up: true, pan: 0, distance: 0.2, key: 'pageFlip' });
+  }, 400);
+  setMenuTimer(() => {
+    if (menuMode !== 'opening') return;
+    const spread = active.querySelector('.vol-spread');
+    const sr = spread ? spread.getBoundingClientRect() : null;
+    if (innerWidth <= 760 || !sr || sr.width < 220) layoutIntroFallback();
+    else setIntroBookRect(sr.left + sr.width / 2, sr.top + sr.height / 2, sr.width, sr.height);
+    showIntroNow();
+  }, 880);
+}
+function switchIntro(n) {
+  if (menuMode !== 'intro') return;
+  if (n === menuBook) return;
+  selectBook(n);
+  syncHoloImage(n === 2);
+  const intro = document.getElementById('book-intro');
+  if (intro) { intro.classList.remove('turning'); void intro.offsetWidth; intro.classList.add('turning'); setTimeout(() => intro.classList.remove('turning'), 380); }
+  H.recordFlap({ size: 0.2, up: true, pan: 0, distance: 0.4, key: 'pageTurn' });
+  const btn = document.getElementById('intro-start-btn');
+  if (btn && !btn.disabled) btn.focus({ preventScroll: true });
+}
+function closeIntro() {
+  if (menuMode !== 'intro') return;
+  const menu = document.getElementById('menu'), intro = document.getElementById('book-intro');
+  menu?.classList.remove('intro-open');
+  intro?.classList.remove('open', 'turning'); intro?.setAttribute('aria-hidden', 'true');
+  syncHoloImage(false);
+  menuMode = 'shelf';
+  menu?.querySelector('.volume.active')?.focus({ preventScroll: true });
+}
+function launchBookOne() {
+  const menu = document.getElementById('menu'), bloom = document.getElementById('page-bloom');
+  clearMenuTimers();
+  menuMode = 'starting';
+  if (menu) {
+    menu.classList.add('starting');
+    setMenuTimer(() => menu.classList.add('reveal'), 60);
+  }
+  bloom?.classList.add('on');
+  H.recordFlap({ size: 0.45, up: true, pan: 0, distance: 0.25, key: 'pageTurn' });
+  // let the open book bloom play briefly, then load Book I's own papercraft scene
+  setMenuTimer(() => { location.href = './abyss.html'; }, 520);
+}
+function startSelectedBook() {
+  if (menuMode !== 'intro') { openBookIntro(menuBook); return; }
+  if (menuBook === 1) { launchBookOne(); return; }
+  if (VOLUMES[menuBook]?.playable) startGame();
+  else pulseLocked();
+}
+function openHoloCard() {
+  if (menuBook !== 2) return;
+  const modal = document.getElementById('holo-modal'), frame = document.getElementById('holo-frame');
+  if (!modal || !frame) return;
+  if (!frame.getAttribute('src')) frame.setAttribute('src', frame.dataset.src);
+  modal.classList.add('on'); modal.setAttribute('aria-hidden', 'false');
+  holoModalOpen = true;
+  document.getElementById('holo-close')?.focus({ preventScroll: true });
+}
+function closeHoloCard() {
+  const modal = document.getElementById('holo-modal');
+  if (!modal) return;
+  modal.classList.remove('on'); modal.setAttribute('aria-hidden', 'true');
+  holoModalOpen = false;
+  // free the WebGL iframe once the lightbox has faded out; it lazily reloads next time it is opened
+  const frame = document.getElementById('holo-frame');
+  if (frame) setTimeout(() => { if (!holoModalOpen) frame.removeAttribute('src'); }, 260);
+  document.getElementById('intro-holo-btn')?.focus({ preventScroll: true });
 }
 function showMenu() {
   const menu = document.getElementById('menu');
   if (!menu) return;
-  menu.classList.remove('opening', 'gone');
-  menu.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
+  clearMenuTimers();
+  menuMode = 'shelf';
+  menu.classList.remove('opening', 'flip', 'reveal', 'gone', 'intro-open', 'starting');
+  resetVolumeVars(menu);
+  document.getElementById('page-bloom')?.classList.remove('on');
+  const intro = document.getElementById('book-intro');
+  intro?.classList.remove('open', 'turning'); intro?.setAttribute('aria-hidden', 'true');
+  syncHoloImage(false);
+  if (!menuBound) {
+    menuBound = true;
+    const holoImg = document.getElementById('intro-holo-img');
+    holoImg?.addEventListener('load', () => holoImg.classList.add('ready'));
+    menu.querySelectorAll('.volume').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (G.inGame || menuMode !== 'shelf') return;
+        openBookIntro(Number(el.dataset.book));
+      });
+    });
+    document.getElementById('intro-start-btn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); startSelectedBook(); });
+    document.getElementById('intro-back-btn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); closeIntro(); });
+    document.getElementById('intro-holo-btn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (!G.inGame) openHoloCard(); });
+    document.getElementById('book-intro')?.addEventListener('click', (e) => { if (e.target === e.currentTarget) closeIntro(); });
+    document.getElementById('holo-close')?.addEventListener('click', (e) => { e.preventDefault(); closeHoloCard(); });
+    const modal = document.getElementById('holo-modal');
+    modal?.addEventListener('click', (e) => { if (e.target === modal) closeHoloCard(); });
+  }
+  document.getElementById('holo-modal')?.setAttribute('aria-hidden', 'true');
+  holoModalOpen = false;
+  selectBook(2);
 }
 function restartPage() {
   DOM.overlay.classList.remove('on');
@@ -1695,7 +2225,32 @@ for (const [act, box] of Object.entries(DOM.skillBox)) {
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (!G.inGame) {
-    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); startGame(); }
+    if (holoModalOpen) {
+      if (e.code === 'Escape') { e.preventDefault(); closeHoloCard(); }
+      else if ((e.code === 'Enter' || e.code === 'Space') && document.activeElement?.id === 'holo-close') { e.preventDefault(); closeHoloCard(); }
+      return;
+    }
+    if (menuMode === 'intro') {
+      if (e.code === 'Escape') { e.preventDefault(); closeIntro(); return; }
+      if (e.code === 'ArrowLeft') { e.preventDefault(); switchIntro(menuBook === 1 ? 5 : menuBook - 1); return; }
+      if (e.code === 'ArrowRight') { e.preventDefault(); switchIntro(menuBook === 5 ? 1 : menuBook + 1); return; }
+      if (/^Digit[1-5]$/.test(e.code)) { e.preventDefault(); switchIntro(Number(e.code.slice(5))); return; }
+      if (e.code === 'Enter' || e.code === 'Space') {
+        const a = document.activeElement;
+        if (a && (a.id === 'intro-start-btn' || a.id === 'intro-back-btn' || a.id === 'intro-holo-btn')) { e.preventDefault(); a.click(); return; }
+        e.preventDefault(); startSelectedBook(); return;
+      }
+      return;
+    }
+    if (menuMode !== 'shelf') return;   // opening animation in progress
+    if (e.code === 'ArrowLeft') { e.preventDefault(); selectBook(menuBook === 1 ? 5 : menuBook - 1, { focus: true }); return; }
+    if (e.code === 'ArrowRight') { e.preventDefault(); selectBook(menuBook === 5 ? 1 : menuBook + 1, { focus: true }); return; }
+    if (/^Digit[1-5]$/.test(e.code)) { e.preventDefault(); selectBook(Number(e.code.slice(5)), { focus: true }); return; }
+    if (e.code === 'Enter' || e.code === 'Space') {
+      const a = document.activeElement;
+      if (a && a.classList?.contains('volume')) { e.preventDefault(); a.click(); return; }
+      e.preventDefault(); openBookIntro(menuBook); return;
+    }
     return;
   }
   if (e.code === 'Space') { e.preventDefault(); doJump(); }
@@ -1735,6 +2290,10 @@ function updateHud() {
 // ---------------------------------------------------------------- main step hook ----------------------------------
 H.onStep((t, dt) => {
   G.t = t;
+  updateCameraTransition(dt);
+  const camZ = H.target ? H.target.z : heroPos().z;
+  zoneCullT -= dt;
+  if (!(Math.abs(camZ - zoneCullZ) < 1.5) || zoneCullT <= 0) { zoneCullZ = camZ; zoneCullT = 0.25; updatePropZoneCull(camZ); }
   if (!G.inGame) return;
   const p = G.player, hp = heroPos();
   // cooldowns & timers
@@ -1792,6 +2351,7 @@ H.onStep((t, dt) => {
   }
   // update enemies, projectiles, hazards, vfx, frogs & ambient croaks
   for (const u of units) updateEnemy(u, dt, t);
+  updateUnitBars();
   updateProjectiles(dt); updateMarkers(dt); updateClaws(dt); updateRootHoles(dt); updateWave(dt);
   updateFrogs(dt, t, hp);
   G.frogCroakT -= dt;
@@ -1823,6 +2383,57 @@ H.onRestart(() => life.reset(H.target));
 // life update hook (after game hook so units/camera are set); registered once
 H.onStep((t, dt) => life.update(dt, H.target));
 
+// ---------------------------------------------------------------- initial overview → centered follow transition --------
+// The game opens on the authored overview with SR-7 in the lower-right of the diorama. As soon as the player starts
+// moving, the camera target eases from the overview target onto SR-7 over ~1.8 s, then keeps him centered.
+const CAMT = { started: false, p: 0, dur: 2.2, from: new THREE.Vector3(0, 1.5, -8), center: new THREE.Vector3() };
+function updateCameraTransition(dt) {
+  if (SKIP_MENU || !G.inGame || !H.hero) return;
+  const hp = H.hero.group.position;
+  CAMT.center.set(hp.x, 1.5 + (H.heroPos ? H.heroPos.y : 0) * 0.5, hp.z);
+  if (!CAMT.started) {
+    if (Math.hypot(hp.x - HERO_AT[0], hp.z - HERO_AT[1]) <= 0.18) return;
+    CAMT.started = true; CAMT.p = 0; CAMT.from.copy(H.target);
+  }
+  if (CAMT.p < 1 && dt > 0) CAMT.p = Math.min(1, CAMT.p + dt / CAMT.dur);
+  const k = CAMT.p >= 1 ? 1 : CAMT.p * CAMT.p * CAMT.p * (CAMT.p * (CAMT.p * 6 - 15) + 10);
+  H.target.set(
+    CAMT.from.x + (CAMT.center.x - CAMT.from.x) * k,
+    CAMT.from.y + (CAMT.center.y - CAMT.from.y) * k,
+    CAMT.from.z + (CAMT.center.z - CAMT.from.z) * k
+  );
+}
+H.onRestart(() => { CAMT.started = false; CAMT.p = 0; CAMT.from.set(0, 1.5, -8); });
+
+// ---------------------------------------------------------------- adaptive render quality ------------------------------
+// Cap high-DPI rendering at 1.5x and step the scale down automatically if frame time drops below ~32 fps.
+const PERF = { scale: 1, cap: 1.5, baseDpr: Math.min(2, window.devicePixelRatio || 1), lowT: 0, highT: 0, cool: 0, min: 0.45 };
+function applyRenderQuality() {
+  const P = window.__papercraft;
+  if (!P || !P.post || !P.post.renderer || !P.frame) return;
+  const r = P.post.renderer;
+  const pr = Math.max(0.5, Math.min(PERF.baseDpr, PERF.cap) * PERF.scale);
+  if (Math.abs(r.getPixelRatio() - pr) > 0.012) {
+    r.setPixelRatio(pr);
+    r.setSize(P.frame.w, P.frame.h, false);
+    P.post.setSize(P.frame.w, P.frame.h);
+  }
+}
+window.addEventListener('resize', () => setTimeout(applyRenderQuality, 0));
+H.onStep((t, dt) => {
+  if (SKIP_MENU || !G.inGame || G.ended) return;
+  if (!(dt > 0.004 && dt < 0.12)) return;
+  if (PERF.cool > 0) { PERF.cool -= dt; return; }
+  if (dt > 1 / 33) { PERF.lowT += dt; PERF.highT = 0; }
+  else if (dt < 1 / 52) { PERF.highT += dt; PERF.lowT = Math.max(0, PERF.lowT - dt * 0.35); }
+  else { PERF.lowT = Math.max(0, PERF.lowT - dt * 0.25); PERF.highT = Math.max(0, PERF.highT - dt * 0.25); }
+  if (PERF.lowT > 1.15 && PERF.scale > PERF.min) {
+    PERF.scale = Math.max(PERF.min, PERF.scale - 0.14); PERF.lowT = 0; PERF.highT = 0; PERF.cool = 1.4; applyRenderQuality();
+  } else if (PERF.highT > 6 && PERF.scale < 1) {
+    PERF.scale = Math.min(1, PERF.scale + 0.06); PERF.highT = 0; PERF.cool = 3.0; applyRenderQuality();
+  }
+});
+
 // ---------------------------------------------------------------- test branch & start -------------------------------
 if (flags.TEST) {
   // ?test: material check near the test camera: hero, skeleton, treant, bush, rock, tree, ruin bit
@@ -1841,8 +2452,13 @@ if (flags.TEST) {
 
 H.start();
 resetGame();
+applyRenderQuality();
 if (SKIP_MENU) startGame({ instant: true });
-else showMenu();
+else {
+  showMenu();
+  // the opaque menu covers the canvas: stop the real-time diorama render loop until 进入故事 resumes it
+  window.__papercraft?.step(0);
+}
 // debug / test hooks
 window.__papercraft.game = {
   state: G, units, boss: bossUnit, stone: stoneUnit, carp: carpUnit, arena: ARENA, portal: portalHandle, heroHandle,
@@ -1853,5 +2469,5 @@ window.__papercraft.game = {
   win() { if (!G.portalActive) { bossUnit.hp = 0; killUnit(bossUnit, 'hero'); } },
   openPortal() { onBossDefeated(); },
   melee: tryMelee, shot: tryShot, missile: tryMissile, mount: toggleMount, jump: doJump, start: startGame,
-  audio: Sound, frogs,
+  audio: Sound, frogs, perf: PERF,
 };
