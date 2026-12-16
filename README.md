@@ -225,10 +225,18 @@ Two deployment options:
 1. **Branch deploy (simplest)**: push the repo to GitHub → **Settings → Pages → Build and deployment → Source: Deploy
    from a branch → `main` / `(root)`** → Save. `.nojekyll` at the repo root stops Jekyll from preprocessing the static
    files.
-2. **GitHub Actions (included)**: `.github/workflows/pages.yml` stages only the runtime files (`index.html`,
-   `abyss.html`, scenes, `src/`, `lib/`, `vendor/`, `audio/` and `cards/wuyin-forest/output/`) into `_site/` and deploys
-   that whenever `main` is pushed or the workflow is run manually. Raw card layers, review `frames/` and `docs/` stay in
-   the repo but are not published. Set **Settings → Pages → Source: GitHub Actions** once.
+2. **GitHub Actions (included)**: `scripts/build-site.sh` stages only the runtime files (`index.html`, `abyss.html`,
+   scenes, `src/`, `lib/`, `vendor/`, `audio/` and `cards/wuyin-forest/output/`) into `_site/`. On pull requests,
+   `.github/workflows/ci.yml` runs the static tests; on pushes to `main`, `.github/workflows/pages.yml` runs the same
+   tests, builds `_site/` and deploys it. Raw card layers, review `frames/` and `docs/` stay local/untracked and are not
+   published. Set **Settings → Pages → Source: GitHub Actions** once.
+
+Local checks before pushing:
+
+```bash
+python3 scripts/test.py       # builds temp _site + layout/reference/syntax/audio/size checks
+bash scripts/build-site.sh    # writes _site/ for inspection
+```
 
 Notes: everything uses relative URLs (`./vendor`, `./cards`, `audio/samples/...`), so it works under the `/<repo>/`
 subpath; the deployed runtime site is ~18 MB (largest single file ~6.4 MB), below GitHub Pages' 1 GB site / 100 MB file
